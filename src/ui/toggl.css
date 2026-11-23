@@ -1,0 +1,47 @@
+/* Toggl Track's own look, shared by the app's panels. The values are the web app's theme tokens
+   (dark theme as the default); the bridge sends the live ones and toggl.js overrides these. */
+:root {
+  color-scheme: dark;
+  --bg: #1B1B1B;            /* background-regular */
+  --bg-hover: #3A3A3A;      /* background-hover */
+  --fg: #FAFAFA;            /* ui-regular */
+  --muted: #A4A4A4;         /* ui_050-regular */
+  --faint: #999999;         /* ui_060-regular */
+  --stroke: #3A3A3A;        /* stroke_primary-regular */
+  --stroke-2: #555555;      /* stroke_secondary-regular */
+  --accent: #CD7FC2;        /* accent-regular */
+  --accent-hover: #E7AFDE;  /* accent-hover */
+  --stop: #E87161;          /* orange-regular */
+  --stop-hover: #C86C60;    /* orange-hover */
+  --on-accent: #121212;     /* ui_000-regular */
+  --error: #CA564E;         /* error-regular */
+}
+
+html, body { height: 100%; margin: 0; overflow: hidden; }
+body {
+  background: var(--bg); color: var(--fg);
+  font: 500 14px/1.43 Inter, Helvetica, Arial, sans-serif;
+  user-select: none; cursor: default;
+}
+[hidden] { display: none !important; }
+button { font: inherit; color: inherit; }
+
+/* The round start/stop button of the timer bar. */
+.timer-button {
+  flex: none; width: 42px; height: 42px; padding: 0; border: 0; border-radius: 50%;
+  display: grid; place-items: center; background: transparent; cursor: pointer;
+}
+.timer-button svg { display: block; width: 36px; height: 36px; }
+.timer-button .disc { fill: var(--accent); }
+.timer-button:hover .disc { fill: var(--accent-hover); }
+.timer-button.stop .disc { fill: var(--stop); }
+.timer-button.stop:hover .disc { fill: var(--stop-hover); }
+.timer-button .mark { fill: var(--on-accent); }
+
+.duration { font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* A project: coloured dot and name; `.chip` adds the tinted box of the timer bar. */
+.project { display: inline-flex; align-items: center; gap: 9px; min-width: 0; }
+.project .dot { flex: none; width: 8px; height: 8px; border-radius: 99px; }
+.project .name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.project.chip { flex: none; max-width: 240px; height: 30px; padding: 0 15px; border-radius: 8px; box-sizing: border-box; }

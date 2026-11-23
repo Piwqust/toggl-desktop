@@ -1,0 +1,168 @@
+// Shared by the app's panels: Toggl's icons, its project colours and its live theme.
+const Toggl = (() => {
+  // Theme keys sent by the bridge -> CSS variables of toggl.css.
+  const THEME_VARIABLES = {
+    background: '--bg', hover: '--bg-hover', text: '--fg', muted: '--muted', faint: '--faint',
+    stroke: '--stroke', stroke2: '--stroke-2', accent: '--accent', accentHover: '--accent-hover',
+    stop: '--stop', stopHover: '--stop-hover', onAccent: '--on-accent', error: '--error',
+  };
+  // The timer button artwork of the web app.
+  const ICON_PLAY = '<svg viewBox="0 0 36 36"><rect class="disc" width="36" height="36" rx="18"/><path class="mark" d="M13 11.994c0-1.101.773-1.553 1.745-.997l10.51 6.005c.964.55.972 1.439 0 1.994l-10.51 6.007c-.964.55-1.745.102-1.745-.997V11.994z"/></svg>';
+  const ICON_STOP = '<svg viewBox="0 0 36 36"><rect class="disc" width="36" height="36" rx="18"/><rect class="mark" width="14" height="14" x="11" y="11" rx="1.5"/></svg>';
+
+  let dark = true;
+  let background = [27, 27, 27];
+
+  function parseHex(hex) {
+    const match = /^#?([0-9a-f]{6})$/i.exec((hex || '').trim());
+    if (!match) return null;
+    const value = parseInt(match[1], 16);
+    return [value >> 16, (value >> 8) & 255, value & 255];
+  }
+
+  function applyTheme(theme) {
+    if (!theme) return;
+    const root = document.documentElement;
+    for (const [key, variable] of Object.entries(THEME_VARIABLES)) {
+      if (theme[key]) root.style.setProperty(variable, theme[key]);
+    }
+    const rgb = parseHex(theme.background);
+    if (rgb) {
+      background = rgb;
+      dark = (rgb[0] * 299 + rgb[1] * 587 + rgb[2] * 114) / 1000 < 128;
+      root.style.colorScheme = dark ? 'dark' : 'light';
+    }
+  }
+
+  // On the dark theme Toggl shows each project colour in a lighter variant. These are the pairs
+  // the web app uses for its palette; #d92b2b follows the rule of the other 0xd9-topped colours.
+  const DARK_PROJECT_COLORS = {
+    '#06a893': '#57efdb', '#0b83d9': '#31a9ff', '#2da608': '#7dee5b', '#34c8fe': '#35c9ff',
+    '#465bb3': '#8b9ff2', '#525266': '#c8c8d9', '#566614': '#cbd993', '#80a716': '#caee67',
+    '#990099': '#ea5dea', '#9e5bd9': '#c481ff', '#bf7000': '#f6aa3e', '#c7af14': '#f9e24a',
+    '#c9806b': '#fab29e', '#d94182': '#ff67a8', '#e36a00': '#ff861c', '#fedc01': '#ffdd02',
+    '#d92b2b': '#ff5151',
+  };
+
+  function projectColor(hex) {
+    const rgb = parseHex(hex);
+    if (!rgb) return 'var(--faint)';
+    if (!dark) return hex;
+    const known = DARK_PROJECT_COLORS[hex.trim().toLowerCase()];
+    if (known) return known;
+    // A custom colour: same hue and saturation, raised to the lightness the palette pairs sit at.
+    const [r, g, b] = rgb.map((channel) => channel / 255);
+    const max = Math.max(r, g, b), min = Math.min(r, g, b), delta = max - min;
+    let hue = 0;
+    if (delta) {
+      if (max === r) hue = ((g - b) / delta) % 6;
+      else if (max === g) hue = (b - r) / delta + 2;
+      else hue = (r - g) / delta + 4;
+    }
+    const lightness = (max + min) / 2;
+    const saturation = delta ? delta / (1 - Math.abs(2 * lightness - 1)) : 0;
+    const lighter = Math.min(0.9, Math.max(lightness + 0.15, 0.62));
+    return `hsl(${Math.round(hue * 60 + 360) % 360} ${(saturation * 100).toFixed(1)}% ${(lighter * 100).toFixed(1)}%)`;
+  }
+  // The tinted box behind a project in the timer bar: its colour at 20% over the background.
+  function projectTint(hex) {
+    const rgb = parseHex(hex);
+    if (!rgb) return 'var(--bg-hover)';
+    return `rgb(${rgb.map((channel, i) => Math.round(channel * 0.2 + background[i] * 0.8)).join(' ')})`;
+  }
+
+  // Builds the "dot + name" element for anything with a project name and colour.
+  function projectElement(name, color, chip) {
+    const element = document.createElement('span');
+    element.className = chip ? 'project chip' : 'project';
+    const dot = document.createElement('span');
+    dot.className = 'dot';
+    dot.style.background = projectColor(color);
+    const label = document.createElement('span');
+    label.className = 'name';
+    label.textContent = name;
+    element.style.color = projectColor(color);
+    if (chip) element.style.background = projectTint(color);
+    element.append(dot, label);
+    return element;
+  }
+
+  const pad = (n) => String(n).padStart(2, '0');
+  // 0:15:34, as the web app shows durations.
+  const clock = (seconds) => {
+    const s = Math.max(0, Math.floor(seconds));
+    return `${Math.floor(s / 3600)}:${pad(Math.floor(s / 60) % 60)}:${pad(s % 60)}`;
+  };
+
+  // 4:12, hours and minutes of a total.
+  const hoursMinutes = (seconds) => {
+    const minutes = Math.max(0, Math.floor(seconds / 60));
+    return `${Math.floor(minutes / 60)}:${pad(minutes % 60)}`;
+  };
+  // 09:58, the time of day of a moment.
+  const timeOfDay = (ms) => {
+    const date = new Date(ms);
+    return `${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  };
+  /** The daily target used until Toggl reports the user's own goal: 7.5 hours. */
+  const DEFAULT_GOAL_SECONDS = 27000;
+
+  // Reads what was typed as a task plus, optionally, time to add without the timer:
+  // "469" -> just the task; "469 40m", "469 1:30", "469 1.5h" -> an amount; "469 14:00-15:30" -> a range.
+  // Returns { description, seconds, range: { from, to } in minutes of the day | null }.
+  function parseEntry(text) {
+    const value = text.trim();
+    const range = value.match(/(?:^|\s)(\d{1,2})[:.](\d{2})\s*[-–—]\s*(\d{1,2})[:.](\d{2})$/);
+    if (range) {
+      const from = +range[1] * 60 + +range[2];
+      const to = +range[3] * 60 + +range[4];
+      if (+range[2] < 60 && +range[4] < 60 && to <= 24 * 60 && to > from) {
+        return { description: value.slice(0, range.index).trim(), seconds: (to - from) * 60, range: { from, to } };
+      }
+    }
+    const amounts = [
+      [/(?:^|\s)(\d{1,2}):(\d{2})$/, (m) => +m[1] * 3600 + +m[2] * 60],
+      [/(?:^|\s)(\d+(?:[.,]\d+)?)\s*(?:h|ч)\s*(?:(\d{1,2})\s*(?:m|min|м|мин)?)?$/i,
+        (m) => parseFloat(m[1].replace(',', '.')) * 3600 + (m[2] ? +m[2] * 60 : 0)],
+      [/(?:^|\s)(\d{1,3})\s*(?:m|min|м|мин)$/i, (m) => +m[1] * 60],
+    ];
+    for (const [pattern, toSeconds] of amounts) {
+      const match = value.match(pattern);
+      if (!match) continue;
+      const seconds = Math.round(toSeconds(match));
+      if (seconds >= 60 && seconds <= 24 * 3600) {
+        return { description: value.slice(0, match.index).trim(), seconds, range: null };
+      }
+    }
+    return { description: value, seconds: 0, range: null };
+  }
+
+  // Where an added block goes on a day's timeline (its start, ms). A range goes exactly where it
+  // says. An amount typed for today ends now, or where the running timer started, and moves
+  // earlier past any entries in its way, so blocks added one after another line up without
+  // overlapping. On an earlier day it follows that day's last entry (9:00 on an empty day).
+  function placeBlock(parsed, entries, current, now, dayStart) {
+    const today = new Date(now).setHours(0, 0, 0, 0);
+    const day = dayStart === undefined ? today : dayStart;
+    if (parsed.range) return day + parsed.range.from * 60000;
+    const length = parsed.seconds * 1000;
+    if (day !== today) {
+      const lastEnd = Math.max(0, ...entries.map((entry) => entry.stop || 0));
+      return Math.min(lastEnd || day + 9 * 3600000, day + 24 * 3600000 - length);
+    }
+    const limit = Math.floor((current ? Math.min(current.start, now) : now) / 60000) * 60000;
+    let end = limit;
+    const latestFirst = entries.filter((entry) => entry.stop).sort((a, b) => b.start - a.start);
+    for (const entry of latestFirst) {
+      if (entry.start < end && entry.stop > end - length) end = entry.start;
+    }
+    // No free room left today: next to the limit, overlapping, rather than on yesterday.
+    return end - length >= day ? end - length : Math.max(day, limit - length);
+  }
+  const post = (message) => window.ipc.postMessage(JSON.stringify(message));
+
+  return {
+    ICON_PLAY, ICON_STOP, DEFAULT_GOAL_SECONDS, applyTheme, projectColor, projectTint, projectElement,
+    clock, hoursMinutes, timeOfDay, pad, parseEntry, placeBlock, post,
+  };
+})();

@@ -1,0 +1,452 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Quick entry</title>
+<style>
+/*SHARED_CSS*/
+  /* Quick entry: Toggl's timer bar with its suggestion list underneath. */
+  #quick { display: flex; flex-direction: column; height: 100%; }
+  .form {
+    flex: none; display: flex; align-items: center; gap: 12px; height: 68px;
+    padding: 0 13px 0 20px; box-sizing: border-box; box-shadow: 0 1px 0 var(--stroke);
+  }
+  #input {
+    flex: 1; min-width: 0; height: 36px; padding: 0; border: 0; outline: 0; background: transparent;
+    color: var(--fg); font: 600 18px Inter, Helvetica, sans-serif;
+  }
+  #input::placeholder { color: var(--faint); font-weight: 500; }
+  .chip { cursor: pointer; }
+
+  #rows { flex: 1; overflow-y: auto; padding: 0 0 8px; }
+  #rows::-webkit-scrollbar { width: 10px; }
+  #rows::-webkit-scrollbar-thumb { background: var(--stroke-2); border: 3px solid var(--bg); border-radius: 99px; }
+  .group {
+    margin: 0; padding: 20px 21px 10px; font-size: 11px; font-weight: 600; line-height: 1.16;
+    letter-spacing: 0.4px; text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .item {
+    display: flex; align-items: center; gap: 12px; height: 34px; margin: 1px 6px; padding: 0 15px;
+    border-radius: 8px; line-height: 30px; cursor: pointer;
+  }
+  .item.selected { background: var(--bg-hover); }
+  .item .description { flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .item .description.none { color: var(--faint); }
+  .item .project { flex: 0 2 auto; }
+  .item .tail { margin-left: auto; flex: none; display: flex; align-items: center; gap: 12px; color: var(--muted); }
+  .item .tail .time { color: var(--fg); font-weight: 600; font-variant-numeric: tabular-nums; }
+  .item .tail svg { display: block; width: 12px; height: 12px; fill: currentColor; }
+  .item .tail .stop-mark { color: var(--stop); }
+  .item:not(.selected) .tail .continue { visibility: hidden; }
+  .note { padding: 18px 21px; color: var(--muted); }
+  .hint { padding: 14px 21px 0; font-size: 12px; line-height: 1.34; color: var(--faint); }
+  .hint b { color: var(--fg); font-weight: 600; }
+  #message { flex: none; padding: 9px 21px; color: var(--error); box-shadow: 0 -1px 0 var(--stroke); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  /* Idle prompt: one of Toggl's dialogs. */
+  #idle { display: flex; flex-direction: column; height: 100%; padding: 16px 20px 20px; box-sizing: border-box; }
+  .head { display: flex; align-items: center; justify-content: space-between; height: 30px; margin-bottom: 12px; }
+  .head h2 { margin: 0; font-size: 16px; font-weight: 600; line-height: 1.3; }
+  .close {
+    width: 30px; height: 30px; margin-right: -8px; padding: 0; border: 0; border-radius: 8px;
+    display: grid; place-items: center; background: transparent; cursor: pointer;
+  }
+  .close:hover { background: var(--bg-hover); }
+  .close svg { width: 12px; height: 12px; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+  #idle p { margin: 0 0 10px; color: var(--muted); }
+  .entry { display: flex; align-items: center; gap: 12px; min-width: 0; }
+  .entry .description { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .actions { margin-top: auto; display: flex; flex-direction: column; gap: 8px; }
+  .actions .pair { display: flex; gap: 8px; }
+  .pair .button { flex: 1; }
+  .button {
+    flex: none; height: 36px; padding: 0 16px; border: 0; border-radius: 8px; font-weight: 600;
+    white-space: nowrap; cursor: pointer;
+  }
+  .button.primary { background: var(--accent); color: var(--on-accent); }
+  .button.primary:hover { background: var(--accent-hover); }
+  .button.secondary { background: transparent; box-shadow: inset 0 0 0 1px var(--stroke-2); }
+  .button.secondary:hover { background: var(--bg-hover); }
+</style>
+</head>
+<body>
+<div id="quick">
+  <div class="form">
+    <input id="input" autocomplete="off" spellcheck="false" placeholder="What are you working on?">
+    <span id="chipSlot"></span>
+    <button class="timer-button" id="start" title="Start timer (Enter)"></button>
+  </div>
+  <div id="rows"></div>
+  <div id="message" hidden></div>
+</div>
+
+<div id="idle" hidden>
+  <div class="head">
+    <h2>Idle time detected</h2>
+    <button class="close" id="idleClose" title="Keep idle time">
+      <svg viewBox="0 0 12 12"><path d="M1.5 1.5l9 9M10.5 1.5l-9 9"/></svg>
+    </button>
+  </div>
+  <p id="idleText"></p>
+  <div class="entry" id="idleEntry"></div>
+  <div class="actions">
+    <button class="button primary" id="idleResume">Discard idle time and continue</button>
+    <div class="pair">
+      <button class="button secondary" id="idleStop">Discard idle time</button>
+      <button class="button secondary" id="idleKeep">Keep idle time</button>
+    </div>
+  </div>
+</div>
+
+<script>
+/*SHARED_JS*/
+  const ICON_CONTINUE = '<svg viewBox="0 0 12 12"><path d="M2.5 1.3v9.4L10.5 6z"/></svg>';
+  const ICON_STOP_MARK = '<svg viewBox="0 0 12 12"><rect x="1.5" y="1.5" width="9" height="9" rx="1.5"/></svg>';
+  const $ = (id) => document.getElementById(id);
+  const { post } = Toggl;
+  const bridge = (payload) => post({ cmd: 'bridge', payload });
+
+  let state = { auth: true, current: null, today: 0, todayEntries: [], defaultProject: null, recent: [], projects: [] };
+  let rows = [];        // what the list shows; group titles are rows that cannot be selected
+  let selected = -1;    // index into rows, or -1 when Enter starts what is typed
+  let project;          // the project new entries go to: undefined = the default one, null = none
+  let idle = null;      // { since, id } while the idle prompt is shown
+
+  const activeProject = () => (project === undefined ? state.defaultProject : project);
+  // The task an amount of time goes to when nothing else is typed: the running one, else the latest.
+  const lastTask = () => state.current || state.todayEntries[0] || state.recent[0] || null;
+
+  // What Enter does with the typed text: start the timer for it, or add the typed amount of time.
+  function plan() {
+    const parsed = Toggl.parseEntry(parseInput().text);
+    const picked = activeProject();
+    let entry = {
+      description: parsed.description,
+      project_id: picked ? picked.id : null,
+      workspace_id: picked ? picked.workspace_id : null,
+    };
+    if (parsed.seconds && !parsed.description && lastTask()) entry = lastTask();
+    if (!parsed.seconds) return { kind: 'start', entry };
+    return { kind: 'add', entry, seconds: parsed.seconds,
+      start: Toggl.placeBlock(parsed, state.todayEntries, state.current, Date.now()) };
+  }
+
+  const sameTask = (a, b) =>
+    a.description === b.description && a.project_id === b.project_id && a.task_id === b.task_id;
+
+  // Splits the input into the description and an unfinished "@project" query at its end.
+  function parseInput() {
+    const value = $('input').value;
+    const at = value.match(/(^|\s)@([^@]*)$/);
+    return {
+      text: (at ? value.slice(0, at.index) : value).trim(),
+      query: at ? at[2].trim().toLowerCase() : null,
+    };
+  }
+
+  function buildRows() {
+    const { text, query } = parseInput();
+    const { auth, current, recent, projects } = state;
+    rows = [];
+    if (!auth) {
+      rows.push({ kind: 'login' });
+    } else if (query !== null) {
+      // Projects grouped by client, as in Toggl's project picker.
+      const hits = projects.filter((p) => `${p.name} ${p.client_name}`.toLowerCase().includes(query));
+      const byClient = new Map();
+      for (const hit of hits) {
+        const client = hit.client_name || '';
+        if (!byClient.has(client)) byClient.set(client, []);
+        byClient.get(client).push(hit);
+      }
+      const clients = [...byClient.keys()].sort((a, b) => (b === '') - (a === '') || a.localeCompare(b));
+      for (const client of clients) {
+        rows.push({ kind: 'group', title: client || 'No client' });
+        const list = byClient.get(client).sort((a, b) => a.name.localeCompare(b.name));
+        rows.push(...list.map((p) => ({ kind: 'project', project: p })));
+      }
+    } else {
+      // The line that says what Enter will do with the typed text.
+      if (text) rows.push({ kind: 'hint' });
+      const needle = Toggl.parseEntry(text).description.toLowerCase();
+      const past = recent.filter((entry) =>
+        !(current && sameTask(entry, current)) &&
+        (!needle || `${entry.description} ${entry.project_name}`.toLowerCase().includes(needle)));
+      if (current && !needle) {
+        rows.push({ kind: 'group', title: 'Running' }, { kind: 'running' });
+      }
+      if (past.length) {
+        rows.push({ kind: 'group', title: 'Previously tracked time entries' });
+        rows.push(...past.map((entry) => ({ kind: 'recent', entry })));
+      }
+    }
+    if (rows.length > 120) rows.length = 120;
+  }
+
+  const selectable = (row) => row && row.kind !== 'group' && row.kind !== 'hint';
+
+  // What Enter does by default: the first suggestion when nothing is typed or a project is being
+  // picked; otherwise it starts the typed entry, as in Toggl, and the arrows reach the suggestions.
+  function defaultSelection() {
+    const { text, query } = parseInput();
+    if (query === null && (text || project)) return -1;
+    return rows.findIndex(selectable);
+  }
+
+  function move(step) {
+    const count = rows.length;
+    for (let i = 1; i <= count + 1; i++) {
+      const next = selected + step * i;
+      if (next < 0 || next >= count) {
+        // Past either end: back to the typed entry when there is one, otherwise wrap around.
+        const { text, query } = parseInput();
+        if (query === null && (text || project)) { selected = -1; return; }
+        selected = step > 0 ? rows.findIndex(selectable) : rows.findLastIndex(selectable);
+        return;
+      }
+      if (selectable(rows[next])) { selected = next; return; }
+    }
+  }
+
+  function descriptionElement(text) {
+    const element = document.createElement('span');
+    element.className = 'description' + (text ? '' : ' none');
+    element.textContent = text || 'No description';
+    return element;
+  }
+
+  function tail(html, className) {
+    const element = document.createElement('span');
+    element.className = className;
+    element.innerHTML = html;
+    return element;
+  }
+
+  function rowElement(row, index) {
+    if (row.kind === 'group') {
+      const title = document.createElement('h2');
+      title.className = 'group';
+      title.textContent = row.title;
+      return title;
+    }
+    if (row.kind === 'hint') {
+      const next = plan();
+      const hint = document.createElement('div');
+      hint.className = 'hint';
+      const bold = (text) => Object.assign(document.createElement('b'), { textContent: text });
+      const task = bold(next.entry.description || 'no description');
+      if (next.kind === 'add') {
+        hint.append('Enter — add ', bold(Toggl.hoursMinutes(next.seconds)), ' to ', task,
+          `, ${Toggl.timeOfDay(next.start)} – ${Toggl.timeOfDay(next.start + next.seconds * 1000)}`);
+      } else {
+        hint.append('Enter — start the timer for ', task, '. Add time without it: “469 40m”, “469 14:00-15:30”.');
+      }
+      return hint;
+    }
+    const element = document.createElement('div');
+    element.className = 'item' + (index === selected ? ' selected' : '');
+    const end = document.createElement('span');
+    end.className = 'tail';
+    if (row.kind === 'login') {
+      element.append(descriptionElement('Log in to Toggl Track'));
+    } else if (row.kind === 'project') {
+      element.append(Toggl.projectElement(row.project.name, row.project.color, false));
+    } else {
+      const entry = row.kind === 'running' ? state.current : row.entry;
+      element.append(descriptionElement(entry.description));
+      if (entry.project_name) element.append(Toggl.projectElement(entry.project_name, entry.project_color, false));
+      if (row.kind === 'running') {
+        const time = document.createElement('span');
+        time.className = 'time';
+        time.id = 'liveClock';
+        time.textContent = Toggl.clock((Date.now() - entry.start) / 1000);
+        end.append(time, tail(ICON_STOP_MARK, 'stop-mark'));
+        element.title = 'Stop timer';
+      } else {
+        end.append(tail(ICON_CONTINUE, 'continue'));
+        element.title = 'Continue this time entry';
+      }
+    }
+    element.append(end);
+    element.addEventListener('mousemove', () => {
+      if (selected !== index) { selected = index; render(); }
+    });
+    element.addEventListener('click', () => activate(row));
+    return element;
+  }
+
+  // Draws `rows` and the picked project; the list keeps its scroll position.
+  function render() {
+    const list = $('rows');
+    const scroll = list.scrollTop;
+    list.textContent = '';
+    if (!rows.length) {
+      const note = document.createElement('div');
+      note.className = 'note';
+      const { text, query } = parseInput();
+      note.textContent = query !== null ? 'No matching projects'
+        : 'No time entries yet. Type what you are working on and press Enter.';
+      list.append(note);
+    }
+    rows.forEach((row, index) => list.append(rowElement(row, index)));
+    list.scrollTop = scroll;
+
+    const slot = $('chipSlot');
+    slot.textContent = '';
+    const picked = activeProject();
+    if (picked) {
+      const chip = Toggl.projectElement(picked.name, picked.color, true);
+      chip.title = 'Remove project';
+      chip.addEventListener('click', () => { project = null; refresh(); $('input').focus(); });
+      slot.append(chip);
+    }
+    $('start').innerHTML = Toggl.ICON_PLAY;
+  }
+
+  // After the input or the picked project changed: new rows, default selection, list at the top.
+  function refresh() {
+    buildRows();
+    selected = defaultSelection();
+    render();
+    $('rows').scrollTop = 0;
+  }
+
+  const sameRow = (a, b) =>
+    a.kind === b.kind &&
+    (a.kind !== 'recent' || sameTask(a.entry, b.entry)) &&
+    (a.kind !== 'project' || a.project.id === b.project.id);
+
+  function close() {
+    idle = null;
+    post({ cmd: 'close' });
+  }
+
+  function startTyped() {
+    const next = plan();
+    if (next.kind === 'add') bridge({ op: 'add', entry: next.entry, start: next.start, seconds: next.seconds });
+    else bridge({ op: 'start', entry: next.entry });
+    close();
+  }
+
+  function activate(row) {
+    if (!row) return startTyped();
+    switch (row.kind) {
+      case 'login':
+        post({ cmd: 'open' });
+        return close();
+      case 'running':
+        bridge({ op: 'stop' });
+        return close();
+      case 'recent':
+        bridge({ op: 'start', entry: row.entry });
+        return close();
+      case 'project': {
+        project = row.project;
+        const text = parseInput().text;
+        $('input').value = text ? text + ' ' : '';
+        $('input').focus();
+        return refresh();
+      }
+    }
+  }
+
+  $('input').addEventListener('input', () => { $('message').hidden = true; refresh(); });
+  $('start').addEventListener('click', () => { if (state.auth) startTyped(); else activate({ kind: 'login' }); });
+  window.addEventListener('keydown', (event) => {
+    if (idle) {
+      if (event.key === 'Escape') close();
+      return;
+    }
+    const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
+    if (step) {
+      event.preventDefault();
+      move(step);
+      render();
+      const current = $('rows').children[selected];
+      if (current) current.scrollIntoView({ block: 'nearest' });
+    } else if (event.key === 'Enter' || (event.key === 'Tab' && rows[selected] && rows[selected].kind === 'project')) {
+      event.preventDefault();
+      if (state.auth || rows[selected]) activate(rows[selected]);
+    } else if (event.key === 'Escape') {
+      event.preventDefault();
+      close();
+    } else if (event.key === 'Backspace' && activeProject() && !$('input').value) {
+      project = null;
+      refresh();
+    }
+  });
+  window.addEventListener('contextmenu', (event) => event.preventDefault());
+  // Clicking another window dismisses quick entry; the idle prompt waits for an answer.
+  window.addEventListener('blur', () => { if (!idle) post({ cmd: 'blur' }); });
+
+  // Idle prompt
+  function renderIdle() {
+    const minutes = Math.max(1, Math.round((Date.now() - idle.since) / 60000));
+    const since = new Date(idle.since);
+    const away = minutes >= 60 ? `${Math.floor(minutes / 60)} h ${minutes % 60} min` : `${minutes} min`;
+    $('idleText').textContent =
+      `You have been idle since ${since.getHours()}:${Toggl.pad(since.getMinutes())} (${away}), and the timer kept running.`;
+    const entry = $('idleEntry');
+    entry.textContent = '';
+    if (state.current) {
+      entry.append(descriptionElement(state.current.description));
+      if (state.current.project_name) {
+        entry.append(Toggl.projectElement(state.current.project_name, state.current.project_color, false));
+      }
+    }
+  }
+  const discard = (resume) => { bridge({ op: 'stopAt', id: idle.id, at: idle.since, resume }); close(); };
+  $('idleResume').addEventListener('click', () => discard(true));
+  $('idleStop').addEventListener('click', () => discard(false));
+  $('idleKeep').addEventListener('click', close);
+  $('idleClose').addEventListener('click', close);
+
+  function show(view) {
+    $('quick').hidden = view !== 'quick';
+    $('idle').hidden = view !== 'idle';
+  }
+
+  window.__ui = {
+    setState(next) {
+      if (next.type === 'error') {
+        $('message').textContent = next.message;
+        $('message').hidden = false;
+        return;
+      }
+      if (next.theme) Toggl.applyTheme(next.theme);
+      state = { ...state, ...next };
+      if (idle) return renderIdle();
+      // New data must not move the selection under the user's hands.
+      const kept = rows[selected];
+      buildRows();
+      const again = kept ? rows.findIndex((row) => sameRow(row, kept)) : -1;
+      selected = again !== -1 ? again : defaultSelection();
+      render();
+    },
+    open() {
+      idle = null;
+      project = undefined;
+      $('input').value = '';
+      $('message').hidden = true;
+      show('quick');
+      refresh();
+      $('input').focus();
+    },
+    idle(info) {
+      idle = info;
+      show('idle');
+      renderIdle();
+    },
+  };
+
+  setInterval(() => {
+    if (idle) return renderIdle();
+    const live = $('liveClock');
+    if (live && state.current) live.textContent = Toggl.clock((Date.now() - state.current.start) / 1000);
+  }, 1000);
+  refresh();
+  // Ask the shell for the theme and the timer state it already has.
+  post({ cmd: 'ready' });
+</script>
+</body>
+</html>

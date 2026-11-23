@@ -1,0 +1,707 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Today</title>
+<style>
+/*SHARED_CSS*/
+  :root { --success: #0F985D; }
+  body { display: flex; flex-direction: column; }
+  .label { font-size: 11px; font-weight: 600; line-height: 1.16; letter-spacing: 0.4px; text-transform: uppercase; white-space: nowrap; }
+  .icon-button {
+    flex: none; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 8px;
+    display: grid; place-items: center; background: transparent; color: var(--muted); cursor: pointer;
+  }
+  .icon-button:hover { background: var(--bg-hover); color: var(--fg); }
+  .icon-button:disabled { opacity: 0.35; pointer-events: none; }
+  .icon-button svg { display: block; width: 14px; height: 14px; fill: currentColor; }
+
+  /* The day at a glance */
+  .day { flex: none; padding: 14px 20px 16px; }
+  .day .top { display: flex; align-items: center; gap: 2px; height: 30px; margin: 0 -8px; }
+  .day .top .name { margin-left: 8px; }
+  .day .top .date { color: var(--faint); margin-left: 8px; }
+  .day .top .spacer { flex: 1; }
+  .link { border: 0; padding: 0 8px; height: 30px; border-radius: 8px; background: transparent; color: var(--accent); font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+  .link:hover { background: var(--bg-hover); }
+  .figures { display: flex; align-items: baseline; gap: 8px; margin-top: 6px; }
+  .figures .tracked { font-size: 32px; font-weight: 600; line-height: 1.2; font-variant-numeric: tabular-nums; }
+  .figures .goal { color: var(--faint); font-size: 16px; }
+  .figures .left { margin-left: auto; font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .figures .left.done { color: var(--success); }
+  .meter { height: 6px; margin-top: 12px; border-radius: 99px; background: var(--stroke); overflow: hidden; }
+  .meter i { display: block; height: 100%; border-radius: 99px; background: var(--accent); }
+  .meter.done i { background: var(--success); }
+  .pace { height: 16px; margin-top: 8px; font-size: 12px; line-height: 1.34; color: var(--faint); }
+
+  /* The day as a strip: Toggl's calendar column laid on its side */
+  .timeline { flex: none; height: 108px; overflow-x: auto; overflow-y: hidden; box-shadow: 0 -1px 0 var(--stroke); }
+  .timeline::-webkit-scrollbar { height: 10px; }
+  .timeline::-webkit-scrollbar-thumb { background: var(--stroke-2); border: 3px solid var(--bg); border-radius: 99px; }
+  .track { position: relative; height: 98px; cursor: crosshair; }
+  .hour { position: absolute; top: 0; bottom: 0; width: 0; border-left: 1px solid var(--stroke); pointer-events: none; }
+  .hour span { position: absolute; top: 6px; left: 6px; font-size: 11px; font-weight: 600; line-height: 1; color: var(--faint); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .block {
+    position: absolute; top: 26px; height: 64px; box-sizing: border-box; padding: 6px 7px; border-radius: 4px;
+    overflow: hidden; cursor: pointer; font-size: 12px; line-height: 1.3; white-space: nowrap;
+    box-shadow: inset 0 0 0 1px var(--bg);
+  }
+  .block:hover { filter: brightness(1.3); }
+  .block.narrow { padding: 6px 2px; }
+  .block b { display: block; font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
+  .block .project-name, .block .length { display: block; overflow: hidden; text-overflow: ellipsis; }
+  .block .length { font-weight: 600; font-variant-numeric: tabular-nums; }
+  .preview {
+    position: absolute; top: 26px; height: 64px; box-sizing: border-box; border-radius: 4px; pointer-events: none;
+    border: 1px dashed var(--accent); background: color-mix(in srgb, var(--accent) 22%, transparent);
+    padding: 6px 7px; font-size: 12px; font-weight: 600; line-height: 1.3; white-space: nowrap; overflow: hidden;
+    font-variant-numeric: tabular-nums;
+  }
+  .now { position: absolute; top: 20px; bottom: 4px; width: 2px; margin-left: -1px; background: var(--accent); pointer-events: none; }
+  .now::before { content: ''; position: absolute; top: -4px; left: -3px; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
+
+  /* Timer bar: start a task or add time to it */
+  .form {
+    flex: none; display: flex; align-items: center; gap: 12px; height: 68px;
+    padding: 0 13px 0 20px; box-sizing: border-box; box-shadow: 0 -1px 0 var(--stroke), 0 1px 0 var(--stroke);
+  }
+  #input {
+    flex: 1; min-width: 0; height: 36px; padding: 0; border: 0; outline: 0; background: transparent;
+    color: var(--fg); font: 600 18px Inter, Helvetica, sans-serif;
+  }
+  #input::placeholder { color: var(--faint); font-weight: 500; }
+  .chip { cursor: pointer; }
+  .form .project.chip { max-width: 180px; }
+  .hint { flex: none; padding: 10px 20px 0; font-size: 12px; line-height: 1.34; color: var(--faint); min-height: 16px; }
+  .hint b { color: var(--fg); font-weight: 600; }
+  .hint.error { color: var(--error); }
+  .tasks { flex: none; display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 20px 4px; max-height: 68px; overflow: hidden; }
+  .tasks:empty { display: none; }
+  .task {
+    display: inline-flex; align-items: center; gap: 8px; height: 30px; max-width: 180px; padding: 0 12px; border: 0;
+    border-radius: 8px; font-weight: 600; cursor: pointer; box-sizing: border-box;
+  }
+  .task:hover { filter: brightness(1.25); }
+  .task .dot { flex: none; width: 8px; height: 8px; border-radius: 99px; }
+  .task span:last-child { color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  /* The day's entries */
+  .side { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .entries-title { flex: none; padding: 18px 20px 8px; }
+  #entries { flex: 1; min-height: 0; overflow-y: auto; padding: 0 6px 10px; }
+  #entries::-webkit-scrollbar { width: 10px; }
+  #entries::-webkit-scrollbar-thumb { background: var(--stroke-2); border: 3px solid var(--bg); border-radius: 99px; }
+  .entry { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 0 6px 0 14px; border-radius: 8px; }
+  .entry:hover, .entry.editing { background: var(--bg-hover); }
+  .entry .when { flex: none; width: 92px; font-size: 12px; color: var(--faint); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .entry .description { flex: 0 1 auto; min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .entry .description.none { color: var(--faint); font-weight: 500; }
+  .entry .project { flex: 0 2 auto; }
+  .entry .end { margin-left: auto; flex: none; display: flex; align-items: center; gap: 2px; }
+  .entry .time { min-width: 62px; padding-right: 8px; text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .entry .actions { display: none; }
+  .entry:hover .actions { display: flex; }
+  .entry:hover .time.fades { display: none; }
+  .entry.running .stop-mark { color: var(--stop); }
+  .entry.running .stop-mark:hover { color: var(--stop-hover); }
+  .entry .field {
+    height: 30px; padding: 0 10px; border: 0; border-radius: 8px; outline: 0; background: var(--bg);
+    color: var(--fg); font: inherit; box-shadow: inset 0 0 0 1px var(--stroke-2); box-sizing: border-box;
+  }
+  .entry .field:focus { box-shadow: inset 0 0 0 1px var(--muted); }
+  .entry .field.text { flex: 1; min-width: 60px; font-weight: 600; }
+  .entry .field.clock { flex: none; width: 62px; text-align: center; font-variant-numeric: tabular-nums; }
+  .entry .dash { flex: none; color: var(--faint); margin: 0 -6px; }
+  .entry .question { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .button {
+    flex: none; height: 30px; padding: 0 12px; border: 0; border-radius: 8px; font-weight: 600; white-space: nowrap; cursor: pointer;
+  }
+  .button.primary { background: var(--accent); color: var(--on-accent); }
+  .button.primary:hover { background: var(--accent-hover); }
+  .button.danger { background: var(--error); color: #fff; }
+  .button.danger:hover { filter: brightness(1.12); }
+  .button.plain { background: transparent; box-shadow: inset 0 0 0 1px var(--stroke-2); }
+  .button.plain:hover { background: var(--bg); }
+  .note { padding: 14px; color: var(--faint); }
+  .note .button { margin-top: 12px; height: 36px; padding: 0 16px; }
+
+  /* A wide, low window: the strip runs across the top, the list stands beside the day and the timer bar. */
+  @media (min-width: 900px) {
+    body {
+      display: grid; grid-template-columns: minmax(520px, 42%) 1fr; grid-template-rows: auto auto auto auto auto 1fr;
+      grid-template-areas: "strip strip" "day side" "form side" "hint side" "tasks side" ". side";
+    }
+    .timeline { grid-area: strip; box-shadow: 0 1px 0 var(--stroke); }
+    .day { grid-area: day; }
+    .form { grid-area: form; }
+    .hint { grid-area: hint; }
+    .tasks { grid-area: tasks; }
+    .side { grid-area: side; box-shadow: -1px 0 0 var(--stroke); min-width: 0; }
+    .entries-title { padding-top: 22px; }
+  }
+</style>
+</head>
+<body>
+<section class="day">
+  <div class="top">
+    <button class="icon-button" id="prev" title="Previous day">
+      <svg viewBox="0 0 16 16"><path fill-rule="evenodd" d="M9.208 3.293a1 1 0 0 1 1.32-.083l.094.083a1 1 0 0 1 0 1.414L7.33 8l3.292 3.293a1 1 0 0 1 .083 1.32l-.083.094a1 1 0 0 1-1.414 0l-4.001-4a1 1 0 0 1 0-1.414l4-4Z"/></svg>
+    </button>
+    <button class="icon-button" id="next" title="Next day">
+      <svg viewBox="0 0 16 16"><path fill-rule="evenodd" d="M6.792 3.293a1 1 0 0 0-1.32-.083l-.094.083a1 1 0 0 0 0 1.414L8.67 8l-3.292 3.293a1 1 0 0 0-.083 1.32l.083.094a1 1 0 0 0 1.414 0l4.001-4a1 1 0 0 0 0-1.414l-4-4Z"/></svg>
+    </button>
+    <span class="label name" id="dayName">Today</span><span class="label date" id="date"></span>
+    <span class="spacer"></span>
+    <button class="link" id="backToToday" hidden>Back to today</button>
+    <button class="icon-button" id="site" title="Open the Toggl Track website">
+      <svg viewBox="0 0 14 14"><path d="M8 1h5v5h-1.6V3.73L6.56 8.57 5.43 7.44l4.84-4.84H8V1zM2.6 2.6H6v1.6H2.6v7.2h7.2V8h1.6v3.4a1.6 1.6 0 0 1-1.6 1.6H2.6A1.6 1.6 0 0 1 1 11.4V4.2a1.6 1.6 0 0 1 1.6-1.6z"/></svg>
+    </button>
+  </div>
+  <div class="figures">
+    <span class="tracked" id="tracked">0:00:00</span>
+    <span class="goal" id="goal"></span>
+    <span class="left" id="left"></span>
+  </div>
+  <div class="meter" id="meter"><i id="fill" style="width:0"></i></div>
+  <div class="pace" id="pace"></div>
+</section>
+
+<div class="timeline" id="timeline" title="Drag across free time to add an entry there">
+  <div class="track" id="track">
+    <div id="hours"></div>
+    <div id="blocks"></div>
+    <div class="preview" id="preview" hidden></div>
+    <div class="now" id="now" hidden></div>
+  </div>
+</div>
+
+<div class="form">
+  <input id="input" autocomplete="off" spellcheck="false" placeholder="What are you working on?">
+  <span id="chipSlot"></span>
+  <button class="timer-button" id="go"></button>
+</div>
+<div class="hint" id="hint"></div>
+<div class="tasks" id="tasks"></div>
+
+<div class="side">
+  <div class="label entries-title" id="entriesTitle">Time entries</div>
+  <div id="entries"></div>
+</div>
+
+<script>
+/*SHARED_JS*/
+  const ICON_CONTINUE = '<svg viewBox="0 0 14 14"><path d="M3.5 1.6v10.8L12.5 7z"/></svg>';
+  const ICON_STOP = '<svg viewBox="0 0 14 14"><rect x="2" y="2" width="10" height="10" rx="1.5"/></svg>';
+  const ICON_EDIT = '<svg viewBox="0 0 14 14"><path d="M12.556 4.582l-3.14-3.139L10.4.46c.619-.619 1.609-.61 2.225.006l.908.908c.625.625.619 1.613.006 2.226l-.983.982zM11.509 5.63l-7.324 7.325L0 14l1.046-4.186L8.371 2.49l3.138 3.139z"/></svg>';
+  const ICON_DELETE = '<svg viewBox="0 0 14 14"><path d="M5 1h4l.6 1H13v1.6H1V2h3.4L5 1zM2.2 4.8h9.6l-.7 7.6a1.6 1.6 0 0 1-1.6 1.6h-5a1.6 1.6 0 0 1-1.6-1.6l-.7-7.6z"/></svg>';
+  const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  /** The narrowest an hour gets on the strip, px. A wider window stretches the day to fill it. */
+  const MIN_HOUR_WIDTH = 56;
+  let hourWidth = MIN_HOUR_WIDTH;
+  /** The strip snaps to this many minutes when a range is dragged. */
+  const SNAP_MINUTES = 5;
+  /** How many days back can be opened: the entries the app loads from Toggl cover about nine. */
+  const DAYS_BACK = 7;
+  const $ = (id) => document.getElementById(id);
+  const { post, clock, hoursMinutes, timeOfDay, pad } = Toggl;
+  const bridge = (payload) => post({ cmd: 'bridge', payload });
+  const make = (tag, properties) => Object.assign(document.createElement(tag), properties);
+
+  let state = { auth: true, current: null, today: 0, todayEntries: [], pastEntries: [], goal: null, defaultProject: null, recent: [] };
+  let dayOffset = 0;    // the day on screen: 0 = today, -1 = yesterday, ...
+  let project;          // the project new entries go to: undefined = the default one, null = none
+  let mode = null;      // { id, kind: 'edit' | 'delete' } for the entry row being changed
+  let drag = null;      // { from, to } in minutes of the day while a range is dragged on the strip
+  let error = null;
+  let errorTimer = 0;
+  let drawnEntries = '';
+  let drawnBlocks = '';
+  let themeRevision = 0;
+
+  // The day on screen
+  const dayStart = () => { const now = new Date(); return new Date(now.getFullYear(), now.getMonth(), now.getDate() + dayOffset).getTime(); };
+  const dayEnd = () => { const now = new Date(); return new Date(now.getFullYear(), now.getMonth(), now.getDate() + dayOffset + 1).getTime(); };
+  const isToday = () => dayOffset === 0;
+  /** The finished entries of the day on screen, latest first. */
+  function dayEntries() {
+    if (isToday()) return state.todayEntries;
+    const from = dayStart(), to = dayEnd();
+    return state.pastEntries.filter((entry) => entry.start >= from && entry.start < to);
+  }
+  const running = () => (isToday() && state.auth && state.current ? state.current : null);
+  const activeProject = () => (project === undefined ? state.defaultProject : project);
+  // The task an amount of time goes to when nothing else is typed.
+  const lastTask = () => running() || dayEntries()[0] || state.todayEntries[0] || state.recent[0] || null;
+
+  // What Enter (or the round button) will do with the text in the box.
+  function plan() {
+    const parsed = Toggl.parseEntry($('input').value);
+    const picked = activeProject();
+    let entry = {
+      description: parsed.description,
+      project_id: picked ? picked.id : null,
+      workspace_id: picked ? picked.workspace_id : null,
+      project_name: picked ? picked.name : '',
+    };
+    // Only an amount typed ("40m"): it goes to the task being worked on, as it is.
+    if (parsed.seconds && !parsed.description && lastTask()) entry = lastTask();
+    // The timer can only start now, so an earlier day takes amounts and ranges only.
+    if (!parsed.seconds) return { kind: isToday() ? 'start' : 'none', entry };
+    const start = Toggl.placeBlock(parsed, dayEntries(), running(), Date.now(), dayStart());
+    return { kind: 'add', entry, start, seconds: parsed.seconds };
+  }
+
+  function act() {
+    if (!state.auth) return post({ cmd: 'open' });
+    const next = plan();
+    if (next.kind === 'none') return showError('This day is over: add time to it with an amount or a range, like “469 40m” or “469 14:00-15:30”.');
+    if (next.kind === 'add') bridge({ op: 'add', entry: next.entry, start: next.start, seconds: next.seconds });
+    else bridge({ op: 'start', entry: next.entry });
+    $('input').value = '';
+    renderForm();
+  }
+
+  const bold = (text) => make('b', { textContent: text });
+  const taskName = (entry) => bold(entry.description || 'no description');
+
+  function renderForm() {
+    const slot = $('chipSlot');
+    slot.textContent = '';
+    const picked = activeProject();
+    if (picked) {
+      const chip = Toggl.projectElement(picked.name, picked.color, true);
+      chip.title = 'Remove project';
+      chip.addEventListener('click', () => { project = null; renderForm(); $('input').focus(); });
+      slot.append(chip);
+    }
+    $('go').innerHTML = Toggl.ICON_PLAY;
+
+    const hint = $('hint');
+    const typed = $('input').value.trim();
+    const next = plan();
+    hint.textContent = '';
+    hint.classList.toggle('error', !!error);
+    if (error) {
+      hint.textContent = error;
+    } else if (!state.auth) {
+      hint.textContent = 'Log in to Toggl Track to see and track your day.';
+    } else if (next.kind === 'add') {
+      hint.append('Enter — add ', bold(hoursMinutes(next.seconds)), ' to ', taskName(next.entry),
+        `, ${timeOfDay(next.start)} – ${timeOfDay(next.start + next.seconds * 1000)}`);
+    } else if (typed && next.kind === 'start') {
+      hint.append('Enter — start the timer for ', taskName(next.entry));
+    } else if (isToday()) {
+      hint.textContent = 'Type a task to start the timer. To add time after the fact: “469 40m”, “469 14:00-15:30”, or drag across the strip above.';
+    } else {
+      hint.textContent = 'Add time to this day: “469 40m”, “469 14:00-15:30”, or drag across the strip above.';
+    }
+    $('go').title = next.kind === 'add' ? 'Add this time' : 'Start timer';
+    renderPreview();
+
+    // Recent tasks: one click starts the timer today, or drops the task into the box on an earlier day.
+    const tasks = $('tasks');
+    tasks.textContent = '';
+    if (!state.auth) return;
+    const current = running();
+    const shown = state.recent.filter((entry) => !(current &&
+      entry.description === current.description && entry.project_id === current.project_id)).slice(0, 8);
+    for (const entry of shown) {
+      const label = entry.description || 'no description';
+      const button = make('button', { className: 'task',
+        title: isToday() ? `Start the timer: ${label}${entry.project_name ? ' · ' + entry.project_name : ''}` : `Add time to ${label}` });
+      button.style.background = Toggl.projectTint(entry.project_color);
+      const dot = make('span', { className: 'dot' });
+      dot.style.background = Toggl.projectColor(entry.project_color);
+      button.append(dot, make('span', { textContent: label }));
+      button.addEventListener('click', () => {
+        if (isToday()) return bridge({ op: 'start', entry });
+        const parsed = Toggl.parseEntry($('input').value);
+        const time = $('input').value.trim().slice(parsed.description.length).trim();
+        $('input').value = `${entry.description} ${time}`.trimEnd() + (time ? '' : ' ');
+        $('input').focus();
+        renderForm();
+      });
+      tasks.append(button);
+    }
+  }
+
+  // The figures of the day; today they change every second.
+  function renderDay() {
+    const start = new Date(dayStart());
+    $('dayName').textContent = isToday() ? 'Today' : dayOffset === -1 ? 'Yesterday' : DAYS[start.getDay()];
+    $('date').textContent = `${DAYS[start.getDay()].slice(0, 3)}, ${MONTHS[start.getMonth()]} ${start.getDate()}`;
+    $('next').disabled = isToday();
+    $('prev').disabled = dayOffset <= -DAYS_BACK;
+    $('backToToday').hidden = isToday();
+
+    const current = running();
+    const elapsed = current ? Math.max(0, (Date.now() - current.start) / 1000) : 0;
+    const finished = isToday() ? state.today : dayEntries().reduce((sum, entry) => sum + (entry.stop - entry.start) / 1000, 0);
+    const tracked = finished + elapsed;
+    const goal = state.goal || Toggl.DEFAULT_GOAL_SECONDS;
+    const left = goal - tracked;
+    $('tracked').textContent = clock(tracked);
+    $('goal').textContent = `of ${hoursMinutes(goal)}`;
+    $('goal').title = state.goal ? 'Your daily goal in Toggl Track' : 'Default daily goal';
+    $('left').textContent = left > 0 ? `${hoursMinutes(left + 59)} left` : `Goal reached, +${hoursMinutes(-left)}`;
+    $('left').classList.toggle('done', left <= 0);
+    $('meter').classList.toggle('done', left <= 0);
+    $('fill').style.width = `${Math.min(100, (tracked / goal) * 100).toFixed(2)}%`;
+    $('pace').textContent = left <= 0 ? ''
+      : !isToday() ? `${hoursMinutes(left + 59)} of this day is not logged`
+      : current ? `Goal at ${timeOfDay(Date.now() + left * 1000)} if the timer keeps running`
+      : 'The timer is not running';
+    const live = $('liveClock');
+    if (live && current) live.textContent = clock(elapsed);
+    tickStrip();
+  }
+
+  // The strip
+  const xOf = (ms) => ((ms - dayStart()) / 3600000) * hourWidth;
+  const clockOfMinutes = (minutes) => `${Math.floor(minutes / 60)}:${pad(minutes % 60)}`;
+
+  // Lays out the hour grid for the strip's current width; the blocks follow in renderStrip.
+  function buildHours() {
+    hourWidth = Math.max(MIN_HOUR_WIDTH, $('timeline').clientWidth / 24);
+    $('track').style.width = `${24 * hourWidth}px`;
+    $('hours').textContent = '';
+    for (let hour = 0; hour < 24; hour++) {
+      const line = make('div', { className: 'hour' });
+      line.style.left = `${hour * hourWidth}px`;
+      line.append(make('span', { textContent: `${hour}:00` }));
+      $('hours').append(line);
+    }
+    drawnBlocks = '';
+  }
+
+  function blockElement(entry, isRunning) {
+    const end = isRunning ? Date.now() : entry.stop;
+    const width = Math.max(3, xOf(end) - xOf(entry.start));
+    const block = make('div', { className: 'block' + (width < 26 ? ' narrow' : '') });
+    block.style.left = `${xOf(entry.start)}px`;
+    block.style.width = `${width}px`;
+    block.style.background = Toggl.projectTint(entry.project_color);
+    block.title = `${entry.description || 'No description'}${entry.project_name ? ' · ' + entry.project_name : ''}\n` +
+      `${timeOfDay(entry.start)} – ${isRunning ? 'now' : timeOfDay(entry.stop)}` + (isRunning ? '' : `, ${hoursMinutes((entry.stop - entry.start) / 1000)}`);
+    if (width >= 26) {
+      block.append(bold(entry.description || '—'));
+      if (width >= 64 && entry.project_name) {
+        const name = make('span', { className: 'project-name', textContent: entry.project_name });
+        name.style.color = Toggl.projectColor(entry.project_color);
+        block.append(name);
+      }
+      const length = make('span', { className: 'length', textContent: isRunning ? '' : hoursMinutes((entry.stop - entry.start) / 1000) });
+      if (isRunning) length.id = 'runningLength';
+      block.append(length);
+    }
+    if (isRunning) block.id = 'runningBlock';
+    block.addEventListener('click', () => {
+      mode = { id: entry.id, kind: 'edit' };
+      renderEntries(true);
+    });
+    return block;
+  }
+
+  // Blocks are rebuilt when the entries or the day change; the running one grows in tickStrip.
+  function renderStrip() {
+    const current = running();
+    const entries = dayEntries();
+    const key = JSON.stringify([dayOffset, themeRevision, state.auth, current && [current.id, current.description, current.start, current.project_id],
+      entries.map((entry) => [entry.id, entry.description, entry.start, entry.stop, entry.project_id])]);
+    if (key !== drawnBlocks) {
+      drawnBlocks = key;
+      const blocks = $('blocks');
+      blocks.textContent = '';
+      if (state.auth) {
+        for (const entry of entries) blocks.append(blockElement(entry, false));
+        if (current) blocks.append(blockElement(current, true));
+      }
+    }
+    tickStrip();
+  }
+
+  function tickStrip() {
+    const now = $('now');
+    now.hidden = !isToday();
+    if (isToday()) now.style.left = `${xOf(Date.now())}px`;
+    const current = running();
+    const block = $('runningBlock');
+    if (block && current) {
+      block.style.width = `${Math.max(3, xOf(Date.now()) - xOf(current.start))}px`;
+      const length = $('runningLength');
+      if (length) length.textContent = hoursMinutes((Date.now() - current.start) / 1000);
+    }
+  }
+
+  // The dashed block: the range being dragged, or where the typed amount of time will land.
+  function renderPreview() {
+    const preview = $('preview');
+    let from, to;
+    if (drag) {
+      from = dayStart() + Math.min(drag.from, drag.to) * 60000;
+      to = dayStart() + Math.max(drag.from, drag.to) * 60000;
+    } else {
+      const next = state.auth ? plan() : null;
+      if (next && next.kind === 'add') { from = next.start; to = next.start + next.seconds * 1000; }
+    }
+    preview.hidden = !(to > from);
+    if (preview.hidden) return;
+    preview.style.left = `${xOf(from)}px`;
+    preview.style.width = `${Math.max(2, xOf(to) - xOf(from))}px`;
+    preview.textContent = xOf(to) - xOf(from) >= 40 ? hoursMinutes((to - from) / 1000) : '';
+    // A block that was typed rather than dragged may land outside the part of the day in view.
+    const strip = $('timeline');
+    if (!drag && (xOf(from) < strip.scrollLeft || xOf(to) > strip.scrollLeft + strip.clientWidth)) {
+      strip.scrollLeft = xOf(from) - Math.max(24, (strip.clientWidth - (xOf(to) - xOf(from))) / 2);
+    }
+  }
+
+  // Puts "now" (or an earlier day's entries) where it can be seen.
+  function centerStrip() {
+    const strip = $('timeline');
+    const entries = dayEntries();
+    const focus = isToday() ? Date.now() : entries.length ? entries[entries.length - 1].start : dayStart() + 9 * 3600000;
+    strip.scrollLeft = isToday() ? xOf(focus) - strip.clientWidth * 0.65 : xOf(focus) - 40;
+  }
+
+  const minutesAt = (clientX) => {
+    const minutes = ((clientX - $('track').getBoundingClientRect().left) / hourWidth) * 60;
+    return Math.max(0, Math.min(24 * 60, Math.round(minutes / SNAP_MINUTES) * SNAP_MINUTES));
+  };
+  $('track').addEventListener('mousedown', (event) => {
+    if (event.button !== 0 || event.target.closest('.block') || !state.auth) return;
+    event.preventDefault();
+    drag = { from: minutesAt(event.clientX), to: minutesAt(event.clientX) };
+  });
+  window.addEventListener('mousemove', (event) => {
+    if (!drag) return;
+    drag.to = minutesAt(event.clientX);
+    renderPreview();
+  });
+  window.addEventListener('mouseup', () => {
+    if (!drag) return;
+    const from = Math.min(drag.from, drag.to), to = Math.max(drag.from, drag.to);
+    drag = null;
+    if (to - from >= SNAP_MINUTES) {
+      // The range goes into the box as text, after the task: Enter adds it, and the task can still be changed.
+      const typed = Toggl.parseEntry($('input').value).description;
+      const task = typed || (lastTask() ? lastTask().description : '');
+      $('input').value = `${task} ${clockOfMinutes(from)}-${clockOfMinutes(to)}`.trim();
+      $('input').focus();
+      if (!task) $('input').setSelectionRange(0, 0);
+    }
+    error = null;
+    renderForm();
+  });
+  $('timeline').addEventListener('wheel', (event) => {
+    if (Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
+    event.preventDefault();
+    $('timeline').scrollLeft += event.deltaY;
+  }, { passive: false });
+
+  // The list of entries
+  function iconButton(svg, title, onClick, className) {
+    const button = make('button', { className: 'icon-button' + (className ? ' ' + className : ''), title });
+    button.innerHTML = svg;
+    button.addEventListener('click', onClick);
+    return button;
+  }
+
+  // "9:58", "09.58" or "958" as a moment of the day on screen, or null.
+  function parseClock(text) {
+    const match = text.trim().match(/^(\d{1,2})[:.]?(\d{2})$/);
+    if (!match || +match[1] > 24 || +match[2] > 59) return null;
+    return dayStart() + (+match[1] * 60 + +match[2]) * 60000;
+  }
+
+  function editRow(entry, isRunning) {
+    const row = make('div', { className: 'entry editing' });
+    const text = make('input', { className: 'field text', value: entry.description, placeholder: 'Description' });
+    const from = make('input', { className: 'field clock', value: timeOfDay(entry.start), title: 'Start' });
+    const to = make('input', { className: 'field clock', value: isRunning ? 'now' : timeOfDay(entry.stop), title: 'End', disabled: isRunning });
+    const save = () => {
+      const start = parseClock(from.value);
+      const stop = isRunning ? null : parseClock(to.value);
+      if (start === null || (!isRunning && (stop === null || stop <= start))) {
+        return showError('Times look like 9:30 – 11:00, the end later than the start');
+      }
+      // A time left as it was shown keeps its seconds.
+      const sameStart = from.value === timeOfDay(entry.start);
+      const sameStop = isRunning || to.value === timeOfDay(entry.stop);
+      bridge({ op: 'update', id: entry.id, description: text.value.trim(),
+        start: sameStart ? entry.start : start, stop: isRunning ? null : (sameStop ? entry.stop : stop) });
+      mode = null;
+      renderEntries(true);
+    };
+    const cancel = () => { mode = null; renderEntries(true); };
+    row.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') { event.preventDefault(); save(); }
+      if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); cancel(); }
+    });
+    const end = make('span', { className: 'end' });
+    end.style.gap = '8px';
+    end.append(make('button', { className: 'button primary', textContent: 'Save', onclick: save }),
+      make('button', { className: 'button plain', textContent: 'Cancel', onclick: cancel }));
+    row.append(text, from, make('span', { className: 'dash', textContent: '–' }), to, end);
+    setTimeout(() => { row.scrollIntoView({ block: 'nearest' }); text.focus(); text.select(); });
+    return row;
+  }
+
+  function deleteRow(entry) {
+    const row = make('div', { className: 'entry editing' });
+    const question = make('span', { className: 'question' });
+    question.append('Delete ', taskName(entry), ` (${hoursMinutes(Math.round((entry.stop - entry.start) / 1000))})?`);
+    const end = make('span', { className: 'end' });
+    end.style.gap = '8px';
+    end.append(
+      make('button', { className: 'button danger', textContent: 'Delete',
+        onclick: () => { bridge({ op: 'remove', id: entry.id }); mode = null; renderEntries(true); } }),
+      make('button', { className: 'button plain', textContent: 'Cancel', onclick: () => { mode = null; renderEntries(true); } }));
+    row.append(question, end);
+    return row;
+  }
+
+  function entryRow(entry, isRunning) {
+    if (mode && mode.id === entry.id) return mode.kind === 'edit' ? editRow(entry, isRunning) : deleteRow(entry);
+    const row = make('div', { className: 'entry' + (isRunning ? ' running' : '') });
+    row.append(
+      make('span', { className: 'when', textContent: `${timeOfDay(entry.start)} – ${isRunning ? 'now' : timeOfDay(entry.stop)}` }),
+      make('span', { className: 'description' + (entry.description ? '' : ' none'), textContent: entry.description || 'No description' }));
+    if (entry.project_name) row.append(Toggl.projectElement(entry.project_name, entry.project_color, false));
+
+    const end = make('span', { className: 'end' });
+    const actions = make('span', { className: 'actions' });
+    const edit = iconButton(ICON_EDIT, 'Edit', () => { mode = { id: entry.id, kind: 'edit' }; renderEntries(true); });
+    const time = make('span', { className: 'time', textContent: clock(((isRunning ? Date.now() : entry.stop) - entry.start) / 1000) });
+    if (isRunning) {
+      time.id = 'liveClock';
+      actions.append(edit);
+      end.append(actions, time, iconButton(ICON_STOP, 'Stop timer (Ctrl+Alt+S)', () => bridge({ op: 'stop' }), 'stop-mark'));
+    } else {
+      time.classList.add('fades');
+      actions.append(
+        iconButton(ICON_CONTINUE, 'Continue this time entry now', () => bridge({ op: 'start', entry })),
+        edit,
+        iconButton(ICON_DELETE, 'Delete', () => { mode = { id: entry.id, kind: 'delete' }; renderEntries(true); }));
+      end.append(time, actions);
+    }
+    row.append(end);
+    return row;
+  }
+
+  // Rebuilt only when the entries change, so an open edit row keeps what is being typed.
+  function renderEntries(force) {
+    const current = running();
+    const entries = dayEntries();
+    const key = JSON.stringify([dayOffset, themeRevision, state.auth, current && [current.id, current.description, current.start, current.project_id],
+      entries.map((entry) => [entry.id, entry.description, entry.start, entry.stop, entry.project_id])]);
+    if (!force && key === drawnEntries) return;
+    drawnEntries = key;
+    const list = $('entries');
+    const scroll = list.scrollTop;
+    list.textContent = '';
+    $('entriesTitle').hidden = !state.auth;
+    if (!state.auth) {
+      const note = make('div', { className: 'note' });
+      note.append('You are not logged in.', document.createElement('br'),
+        make('button', { className: 'button primary', textContent: 'Log in to Toggl Track', onclick: () => post({ cmd: 'open' }) }));
+      list.append(note);
+      return;
+    }
+    if (current) list.append(entryRow(current, true));
+    for (const entry of entries) list.append(entryRow(entry, false));
+    if (!list.children.length) {
+      list.append(make('div', { className: 'note', textContent: isToday() ? 'Nothing tracked today yet.' : 'Nothing was tracked on this day.' }));
+    }
+    list.scrollTop = scroll;
+  }
+
+  function showError(message) {
+    error = message;
+    clearTimeout(errorTimer);
+    errorTimer = setTimeout(() => { error = null; renderForm(); }, 8000);
+    renderForm();
+  }
+
+  function renderAll() {
+    renderForm();
+    renderEntries(false);
+    renderStrip();
+    renderDay();
+  }
+
+  function showDay(offset) {
+    dayOffset = Math.max(-DAYS_BACK, Math.min(0, offset));
+    mode = null;
+    error = null;
+    renderAll();
+    centerStrip();
+  }
+
+  $('prev').addEventListener('click', () => showDay(dayOffset - 1));
+  $('next').addEventListener('click', () => showDay(dayOffset + 1));
+  $('backToToday').addEventListener('click', () => showDay(0));
+  $('input').addEventListener('input', () => { error = null; renderForm(); });
+  $('go').addEventListener('click', act);
+  $('site').addEventListener('click', () => post({ cmd: 'open' }));
+  window.addEventListener('keydown', (event) => {
+    if (event.altKey && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+      event.preventDefault();
+      return showDay(dayOffset + (event.key === 'ArrowLeft' ? -1 : 1));
+    }
+    if (event.target !== $('input')) {
+      if (event.key === 'Escape') post({ cmd: 'hideToday' });
+      return;
+    }
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      act();
+    } else if (event.key === 'Escape') {
+      if ($('input').value) { $('input').value = ''; renderForm(); } else post({ cmd: 'hideToday' });
+    } else if (event.key === 'Backspace' && !$('input').value && activeProject()) {
+      project = null;
+      renderForm();
+    }
+  });
+  window.addEventListener('contextmenu', (event) => {
+    if (!(event.target instanceof HTMLInputElement)) event.preventDefault();
+  });
+  // The strip is rebuilt when its width changes: a wide window shows the whole day at once.
+  new ResizeObserver(() => {
+    if (Math.abs(Math.max(MIN_HOUR_WIDTH, $('timeline').clientWidth / 24) - hourWidth) < 0.01) return;
+    buildHours();
+    renderStrip();
+    renderPreview();
+    centerStrip();
+  }).observe($('timeline'));
+
+  let centred = false;
+  window.__ui = {
+    setState(next) {
+      if (next.type === 'error') return showError(next.message);
+      if (next.theme) { Toggl.applyTheme(next.theme); themeRevision += 1; }
+      state = { ...state, ...next };
+      // An entry that is gone cannot stay open for editing.
+      const known = (id) => (state.current && state.current.id === id) || dayEntries().some((entry) => entry.id === id);
+      if (mode && !known(mode.id)) mode = null;
+      renderAll();
+      if (!centred && next.type === 'state') { centred = true; centerStrip(); }
+    },
+    // The window was brought up: today, ready to type, with the default project back in place.
+    open() {
+      project = undefined;
+      showDay(0);
+      $('input').focus();
+    },
+  };
+
+  buildHours();
+  setInterval(renderDay, 1000);
+  renderAll();
+  centerStrip();
+  // Ask the shell for the theme and the timer state it already has.
+  post({ cmd: 'ready' });
+</script>
+</body>
+</html>
