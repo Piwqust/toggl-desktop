@@ -76,8 +76,8 @@ const POLL_EVERY: Duration = Duration::from_secs(30);
 const UNLOAD_SITE_AFTER: Duration = Duration::from_secs(30);
 /// The bridge answers every poll; this much silence means its page is gone (no connection).
 const BRIDGE_SILENCE_LIMIT: Duration = Duration::from_secs(90);
-/// No input for this long with a timer running counts as being away.
-const AWAY_AFTER_SECS: u64 = 5 * 60;
+/// This long without input means the user is not at the computer: no reminder to track.
+const AWAY_RESET_SECS: u64 = 5 * 60;
 /// Input within this many seconds means the user is back at the computer.
 const BACK_WITHIN_SECS: u64 = 20;
 
@@ -99,6 +99,30 @@ enum UserEvent {
     SiteLoaded(String),
     /// JSON from the mini timer or the quick panel.
     Panel(String),
+}
+
+/// What the user set on the Settings page, kept in settings.json.
+#[derive(Clone, Copy)]
+struct Settings {
+    /// The user's own daily goal; 0 = use the goal from Toggl.
+    goal_minutes: u64,
+    /// Idle time that counts as being away from a running timer; 0 = no idle detection.
+    idle_minutes: u64,
+    /// Time at the computer with no timer running before a reminder; 0 = no reminders.
+    remind_minutes: u64,
+}
+
+impl Settings {
+    fn load(path: &PathBuf) -> Self {
+        let saved = fs::read_to_string(path).ok().and_then(|text| serde_json::from_str::<Value>(&text).ok());
+        let number = |key: &str, default: u64| saved.as_ref().and_then(|value| value[key].as_u64()).unwrap_or(default);
+        Self { goal_minutes: number("goal_minutes", 0), idle_minutes: number("idle_minutes", 5), remind_minutes: number("remind_minutes", 15) }
+    }
+
+    fn save(&self, path: &PathBuf) {
+        let value = json!({ "goal_minutes": self.goal_minutes, "idle_minutes": self.idle_minutes, "remind_minutes": self.remind_minutes });
+        let _ = fs::write(path, value.to_string());
+    }
 }
 
 /// The running time entry, as far as the shell itself needs it.
@@ -178,6 +202,12 @@ struct App {
     title_shows_running: bool,
     /// When the user walked away with a timer running (ms since the epoch).
     away_since: Option<i64>,
+    settings: Settings,
+    settings_file: PathBuf,
+    /// Since when the user has been at the computer with no timer running.
+    untracked_since: Option<Instant>,
+    /// No reminder to track before this moment (it was snoozed, or one was just shown).
+    remind_after: Instant,
     last_poll: Instant,
 }
 
@@ -211,6 +241,7 @@ fn main() {
     let mini_state_file = data_dir.join("mini.txt");
     let today_state_file = data_dir.join("today.txt");
     let theme_file = data_dir.join("theme.json");
+    let settings_file = data_dir.join("settings.json");
 
     let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
     let proxy = event_loop.create_proxy();
@@ -411,6 +442,10 @@ fn main() {
         tray_shows_running: false,
         title_shows_running: false,
         away_since: None,
+        settings: Settings::load(&settings_file),
+        settings_file,
+        untracked_since: None,
+        remind_after: Instant::now(),
         last_poll: Instant::now(),
     };
 
@@ -530,6 +565,7 @@ impl App {
                 win::hide(self.mini.hwnd());
             }
             self.mini_state.save(&self.mini_state_file);
+            self.push_settings();
         } else if id == self.item_open.id() {
             self.show_main();
         } else if id == self.item_reload.id() {
@@ -540,6 +576,7 @@ impl App {
         } else if id == self.item_autostart.id() {
             win::set_autostart(&self.autostart_name, self.item_autostart.is_checked(), &self.autostart_arguments);
             self.item_autostart.set_checked(win::autostart_enabled(&self.autostart_name));
+            self.push_settings();
         } else if id == self.item_quit.id() {
             self.quit();
         }
@@ -606,9 +643,18 @@ impl App {
                 if let Some(theme) = &self.theme {
                     self.push_to_panels(&json!({ "theme": theme }));
                 }
+                self.push_settings();
                 if !self.state.is_empty() {
                     self.push_to_panels(&Value::Object(self.state.clone()));
                 }
+            }
+            Some("settings") if message["values"].is_object() => self.apply_settings(&message["values"]),
+            // "Not now": no reminder to track for this many minutes.
+            Some("snooze") => {
+                let minutes = message["minutes"].as_u64().unwrap_or(60).min(24 * 60);
+                self.remind_after = Instant::now() + Duration::from_secs(minutes * 60);
+                self.untracked_since = None;
+                self.close_quick();
             }
             Some("bridge") if message["payload"].is_object() => self.bridge(message["payload"].clone()),
             Some("drag") => {
@@ -661,6 +707,7 @@ impl App {
             self.unload_site();
         }
         self.watch_idle(target);
+        self.watch_untracked(target);
         // Safety net for quick entry left open behind another window without the page noticing.
         if !self.quick_is_prompt
             && self.quick.is_visible()
@@ -680,10 +727,15 @@ impl App {
 
     /// Notices the user leaving with a timer running and asks about that time on return.
     fn watch_idle(&mut self, target: &EventLoopWindowTarget<UserEvent>) {
+        let away_after = self.settings.idle_minutes * 60;
+        if away_after == 0 {
+            self.away_since = None;
+            return;
+        }
         let idle = win::idle_seconds();
         match self.away_since {
             None => {
-                if self.timer.is_some() && idle >= AWAY_AFTER_SECS {
+                if self.timer.is_some() && idle >= away_after {
                     self.away_since = Some(now_ms() - idle as i64 * 1000);
                 }
             }
@@ -706,6 +758,88 @@ impl App {
             }
             Some(_) => {}
         }
+    }
+
+    /// Reminds the user to track once they have been at the computer for a while with no timer
+    /// running and today's goal is not reached yet.
+    fn watch_untracked(&mut self, target: &EventLoopWindowTarget<UserEvent>) {
+        let remind_after = self.settings.remind_minutes * 60;
+        if remind_after == 0 || !self.signed_in || self.timer.is_some() || win::idle_seconds() >= AWAY_RESET_SECS {
+            self.untracked_since = None;
+            return;
+        }
+        let since = *self.untracked_since.get_or_insert_with(Instant::now);
+        let tracked = self.state.get("today").and_then(Value::as_f64).unwrap_or(0.0);
+        if since.elapsed().as_secs() < remind_after
+            || Instant::now() < self.remind_after
+            || self.quick.is_visible()
+            || tracked >= self.goal_seconds() as f64
+        {
+            return;
+        }
+        // Shown once; ignored or closed, it comes back after the same stretch of untracked time.
+        self.untracked_since = None;
+        self.remind_after = Instant::now() + Duration::from_secs(remind_after);
+        let prompt = json!({ "minutes": since.elapsed().as_secs() / 60 });
+        if self.verbose {
+            println!("track reminder: {prompt}");
+        }
+        self.place_quick(IDLE_PROMPT_SIZE, target);
+        let _ = self.quick_view.set_memory_usage_level(MemoryUsageLevel::Normal);
+        let _ = self.quick_view.evaluate_script(&format!("window.__ui&&window.__ui.remind({prompt})"));
+        self.quick_is_prompt = true;
+        if !self.headless {
+            win::show(self.quick.hwnd(), false);
+        }
+    }
+
+    /// The daily target in seconds: the user's own, else the goal from Toggl, else 7.5 hours.
+    fn goal_seconds(&self) -> u64 {
+        if self.settings.goal_minutes > 0 {
+            return self.settings.goal_minutes * 60;
+        }
+        self.state.get("goal").and_then(Value::as_u64).filter(|goal| *goal > 0).unwrap_or(27_000)
+    }
+
+    /// The settings as the pages show them, with the two that live elsewhere (mini timer, autostart).
+    fn push_settings(&self) {
+        self.push_to_panels(&json!({ "settings": {
+            "goal_seconds": self.settings.goal_minutes * 60,
+            "idle_minutes": self.settings.idle_minutes,
+            "remind_minutes": self.settings.remind_minutes,
+            "mini": self.mini_state.visible,
+            "autostart": win::autostart_enabled(&self.autostart_name),
+        } }));
+    }
+
+    /// Changes made on the Settings page: any subset of the settings.
+    fn apply_settings(&mut self, values: &Value) {
+        if let Some(minutes) = values["goal_minutes"].as_u64() {
+            self.settings.goal_minutes = minutes.min(24 * 60);
+        }
+        if let Some(minutes) = values["idle_minutes"].as_u64() {
+            self.settings.idle_minutes = minutes.min(240);
+        }
+        if let Some(minutes) = values["remind_minutes"].as_u64() {
+            self.settings.remind_minutes = minutes.min(600);
+            self.untracked_since = None;
+        }
+        if let Some(visible) = values["mini"].as_bool() {
+            self.mini_state.visible = visible;
+            self.item_mini.set_checked(visible);
+            if visible && !self.headless {
+                win::show(self.mini.hwnd(), false);
+            } else {
+                win::hide(self.mini.hwnd());
+            }
+            self.mini_state.save(&self.mini_state_file);
+        }
+        if let Some(enabled) = values["autostart"].as_bool() {
+            win::set_autostart(&self.autostart_name, enabled, &self.autostart_arguments);
+            self.item_autostart.set_checked(win::autostart_enabled(&self.autostart_name));
+        }
+        self.settings.save(&self.settings_file);
+        self.push_settings();
     }
 
     fn open_quick(&mut self, target: &EventLoopWindowTarget<UserEvent>) {

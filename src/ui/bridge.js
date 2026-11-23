@@ -13,6 +13,7 @@
 
   const SLOW_DATA_MAX_AGE_MS = 5 * 60 * 1000;
   const RECENT_LIMIT = 30;
+  const HISTORY_DAYS = 14;
 
   let me = null;
   let projectsById = new Map();
@@ -54,7 +55,11 @@
   }
 
   async function loadEntries() {
-    entries = (await api('GET', '/me/time_entries?meta=true')) || [];
+    // Two weeks back, so that last week is complete whatever day it is today.
+    const now = new Date();
+    const from = new Date(now.getFullYear(), now.getMonth(), now.getDate() - HISTORY_DAYS).toISOString();
+    const until = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 2).toISOString();
+    entries = (await api('GET', `/me/time_entries?meta=true&start_date=${encodeURIComponent(from)}&end_date=${encodeURIComponent(until)}`)) || [];
   }
 
   async function loadCurrent() {
@@ -115,6 +120,7 @@
       todayEntries,
       pastEntries,
       goal: dailyGoalSeconds,
+      weekStart: me && Number.isInteger(me.beginning_of_week) ? me.beginning_of_week : 1, // 0 = Sunday
       defaultProject: latestWithProject ? projectView(projectsById.get(latestWithProject.project_id)) : null,
       recent,
     };

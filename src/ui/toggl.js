@@ -5,6 +5,8 @@ const Toggl = (() => {
     background: '--bg', hover: '--bg-hover', text: '--fg', muted: '--muted', faint: '--faint',
     stroke: '--stroke', stroke2: '--stroke-2', accent: '--accent', accentHover: '--accent-hover',
     stop: '--stop', stopHover: '--stop-hover', onAccent: '--on-accent', error: '--error',
+    success: '--success', navBackground: '--nav-bg', navText: '--nav-fg',
+    navSelectedBackground: '--nav-on-bg', navSelectedText: '--nav-on-fg',
   };
   // The timer button artwork of the web app.
   const ICON_PLAY = '<svg viewBox="0 0 36 36"><rect class="disc" width="36" height="36" rx="18"/><path class="mark" d="M13 11.994c0-1.101.773-1.553 1.745-.997l10.51 6.005c.964.55.972 1.439 0 1.994l-10.51 6.007c-.964.55-1.745.102-1.745-.997V11.994z"/></svg>';
@@ -159,10 +161,35 @@ const Toggl = (() => {
     // No free room left today: next to the limit, overlapping, rather than on yesterday.
     return end - length >= day ? end - length : Math.max(day, limit - length);
   }
+  // The daily target: the user's own setting, else their goal in Toggl, else the default.
+  const goalOf = (state) =>
+    (state.settings && state.settings.goal_seconds) || state.goal || DEFAULT_GOAL_SECONDS;
+
+  // A short burst of confetti from a point of the window, for the moment the daily goal is reached.
+  function celebrate(x, y) {
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const colors = ['#E57CD8', '#FFDE91', '#31A9FF', '#7DEE5B', '#E87161', '#C481FF'];
+    for (let i = 0; i < 28; i++) {
+      const piece = document.createElement('i');
+      const size = 5 + Math.random() * 5;
+      piece.style.cssText = `position:fixed;left:${x}px;top:${y}px;width:${size}px;height:${size * 0.6}px;` +
+        `background:${colors[i % colors.length]};border-radius:1px;pointer-events:none;z-index:9`;
+      document.body.append(piece);
+      const angle = -Math.PI / 2 + (Math.random() - 0.5) * 2.4;
+      const reach = 60 + Math.random() * 110;
+      const dx = Math.cos(angle) * reach, dy = Math.sin(angle) * reach;
+      piece.animate([
+        { transform: 'translate(0, 0) rotate(0deg)', opacity: 1 },
+        { transform: `translate(${dx}px, ${dy}px) rotate(${Math.random() * 360}deg)`, opacity: 1, offset: 0.55 },
+        { transform: `translate(${dx * 1.15}px, ${dy + 90}px) rotate(${Math.random() * 720}deg)`, opacity: 0 },
+      ], { duration: 1100 + Math.random() * 500, easing: 'cubic-bezier(0.2, 0.7, 0.3, 1)' }).onfinish = () => piece.remove();
+    }
+  }
+
   const post = (message) => window.ipc.postMessage(JSON.stringify(message));
 
   return {
     ICON_PLAY, ICON_STOP, DEFAULT_GOAL_SECONDS, applyTheme, projectColor, projectTint, projectElement,
-    clock, hoursMinutes, timeOfDay, pad, parseEntry, placeBlock, post,
+    clock, hoursMinutes, timeOfDay, pad, parseEntry, placeBlock, goalOf, celebrate, post,
   };
 })();

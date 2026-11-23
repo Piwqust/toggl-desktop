@@ -5,36 +5,89 @@
 <title>Today</title>
 <style>
 /*SHARED_CSS*/
-  :root { --success: #0F985D; }
-  body { display: flex; flex-direction: column; }
+  body { display: flex; }
   .label { font-size: 11px; font-weight: 600; line-height: 1.16; letter-spacing: 0.4px; text-transform: uppercase; white-space: nowrap; }
+  .spacer { flex: 1; }
   .icon-button {
     flex: none; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 8px;
     display: grid; place-items: center; background: transparent; color: var(--muted); cursor: pointer;
+    transition: background 0.15s, color 0.15s, transform 0.12s var(--ease);
   }
   .icon-button:hover { background: var(--bg-hover); color: var(--fg); }
+  .icon-button:active { transform: scale(0.88); }
   .icon-button:disabled { opacity: 0.35; pointer-events: none; }
   .icon-button svg { display: block; width: 14px; height: 14px; fill: currentColor; }
+  .link { border: 0; padding: 0 8px; height: 30px; border-radius: 8px; background: transparent; color: var(--accent); font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+  .link:hover { background: var(--bg-hover); }
+  .field {
+    height: 30px; padding: 0 10px; border: 0; border-radius: 8px; outline: 0; background: var(--bg);
+    color: var(--fg); font: inherit; box-shadow: inset 0 0 0 1px var(--stroke-2); box-sizing: border-box;
+    transition: box-shadow 0.15s;
+  }
+  .field:focus { box-shadow: inset 0 0 0 1px var(--muted); }
+  .field:disabled { opacity: 0.45; }
+  .button {
+    flex: none; height: 30px; padding: 0 12px; border: 0; border-radius: 8px; font-weight: 600; white-space: nowrap; cursor: pointer;
+    transition: background 0.15s, filter 0.15s, transform 0.12s var(--ease);
+  }
+  .button:active { transform: scale(0.96); }
+  .button.primary { background: var(--accent); color: var(--on-accent); }
+  .button.primary:hover { background: var(--accent-hover); }
+  .button.danger { background: var(--error); color: #fff; }
+  .button.danger:hover { filter: brightness(1.12); }
+  .button.plain { background: transparent; box-shadow: inset 0 0 0 1px var(--stroke-2); }
+  .button.plain:hover { background: var(--bg); }
+  .meter { height: 6px; border-radius: 99px; background: var(--stroke); overflow: hidden; }
+  .meter i { display: block; height: 100%; border-radius: 99px; background: var(--accent); transition: width 0.7s var(--ease), background 0.3s; }
+  .meter.done i { background: var(--success); }
+  .scroll { overflow-y: auto; }
+  .scroll::-webkit-scrollbar { width: 10px; }
+  .scroll::-webkit-scrollbar-thumb { background: var(--stroke-2); border: 3px solid var(--bg); border-radius: 99px; }
 
-  /* The day at a glance */
+  /* The menu: Toggl's side navigation, as a narrow rail */
+  .rail { flex: none; width: 76px; display: flex; flex-direction: column; gap: 4px; padding: 10px 8px; box-sizing: border-box; background: var(--nav-bg); }
+  .nav {
+    height: 52px; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--nav-fg); cursor: pointer;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
+    font-size: 10px; font-weight: 600; letter-spacing: 0.4px; text-transform: uppercase;
+    transition: background 0.18s, color 0.18s, transform 0.12s var(--ease);
+  }
+  .nav svg { display: block; width: 16px; height: 16px; fill: currentColor; }
+  .nav:hover { color: var(--fg); background: color-mix(in srgb, var(--nav-fg) 14%, transparent); }
+  .nav:active { transform: scale(0.94); }
+  .nav.on { background: var(--nav-on-bg); color: var(--nav-on-fg); }
+
+  /* Views: one at a time, sliding in */
+  .views { flex: 1; min-width: 0; position: relative; container-type: inline-size; }
+  .view {
+    position: absolute; inset: 0; display: flex; flex-direction: column;
+    opacity: 0; visibility: hidden; transform: translateY(8px);
+    transition: opacity 0.16s, transform 0.24s var(--ease), visibility 0s 0.24s;
+  }
+  .view.on { opacity: 1; visibility: visible; transform: none; transition-delay: 0s; }
+  .page-head { flex: none; display: flex; align-items: center; gap: 2px; min-height: 30px; padding: 14px 12px; }
+  .page-head .name { margin-left: 8px; }
+  .page-head .date { color: var(--faint); margin-left: 8px; }
+  .stat { display: flex; flex-direction: column; align-items: flex-end; gap: 5px; margin-left: 28px; margin-right: 8px; }
+  .stat .label { color: var(--faint); }
+  .stat b { font-size: 16px; font-weight: 600; line-height: 1.2; font-variant-numeric: tabular-nums; }
+
+  /* Day: the figures */
   .day { flex: none; padding: 14px 20px 16px; }
   .day .top { display: flex; align-items: center; gap: 2px; height: 30px; margin: 0 -8px; }
   .day .top .name { margin-left: 8px; }
   .day .top .date { color: var(--faint); margin-left: 8px; }
-  .day .top .spacer { flex: 1; }
-  .link { border: 0; padding: 0 8px; height: 30px; border-radius: 8px; background: transparent; color: var(--accent); font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap; }
-  .link:hover { background: var(--bg-hover); }
   .figures { display: flex; align-items: baseline; gap: 8px; margin-top: 6px; }
   .figures .tracked { font-size: 32px; font-weight: 600; line-height: 1.2; font-variant-numeric: tabular-nums; }
   .figures .goal { color: var(--faint); font-size: 16px; }
-  .figures .left { margin-left: auto; font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .figures .left { margin-left: auto; font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; transition: color 0.3s; }
   .figures .left.done { color: var(--success); }
-  .meter { height: 6px; margin-top: 12px; border-radius: 99px; background: var(--stroke); overflow: hidden; }
-  .meter i { display: block; height: 100%; border-radius: 99px; background: var(--accent); }
-  .meter.done i { background: var(--success); }
+  .day .meter { margin-top: 12px; }
   .pace { height: 16px; margin-top: 8px; font-size: 12px; line-height: 1.34; color: var(--faint); }
+  .day.switched .figures, .day.switched .pace { animation: settle 0.26s var(--ease); }
+  @keyframes settle { from { opacity: 0; transform: translateY(4px); } }
 
-  /* The day as a strip: Toggl's calendar column laid on its side */
+  /* Day: the strip, Toggl's calendar column laid on its side */
   .timeline { flex: none; height: 108px; overflow-x: auto; overflow-y: hidden; box-shadow: 0 -1px 0 var(--stroke); }
   .timeline::-webkit-scrollbar { height: 10px; }
   .timeline::-webkit-scrollbar-thumb { background: var(--stroke-2); border: 3px solid var(--bg); border-radius: 99px; }
@@ -44,23 +97,38 @@
   .block {
     position: absolute; top: 26px; height: 64px; box-sizing: border-box; padding: 6px 7px; border-radius: 4px;
     overflow: hidden; cursor: pointer; font-size: 12px; line-height: 1.3; white-space: nowrap;
-    box-shadow: inset 0 0 0 1px var(--bg);
+    box-shadow: inset 0 0 0 1px var(--bg); transition: filter 0.15s, transform 0.15s var(--ease);
   }
-  .block:hover { filter: brightness(1.3); }
+  .fresh .block { animation: rise 0.3s var(--ease) both; transform-origin: bottom; }
+  @keyframes rise { from { opacity: 0; transform: scaleY(0.5); } }
+  .block:hover { filter: brightness(1.3); transform: translateY(-1px); }
   .block.narrow { padding: 6px 2px; }
   .block b { display: block; font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
   .block .project-name, .block .length { display: block; overflow: hidden; text-overflow: ellipsis; }
   .block .length { font-weight: 600; font-variant-numeric: tabular-nums; }
+  /* Untracked time between two entries: a quiet offer to fill it */
+  .gap {
+    position: absolute; top: 26px; height: 64px; box-sizing: border-box; border-radius: 4px; cursor: pointer;
+    border: 1px dashed var(--stroke-2); color: var(--faint); font-size: 11px; font-weight: 600; white-space: nowrap; overflow: hidden;
+    display: grid; place-items: center; font-variant-numeric: tabular-nums; opacity: 0.75;
+    transition: opacity 0.15s, border-color 0.15s, color 0.15s, background 0.15s;
+  }
+  .gap:hover { opacity: 1; border-color: var(--accent); color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
   .preview {
     position: absolute; top: 26px; height: 64px; box-sizing: border-box; border-radius: 4px; pointer-events: none;
     border: 1px dashed var(--accent); background: color-mix(in srgb, var(--accent) 22%, transparent);
     padding: 6px 7px; font-size: 12px; font-weight: 600; line-height: 1.3; white-space: nowrap; overflow: hidden;
-    font-variant-numeric: tabular-nums;
+    font-variant-numeric: tabular-nums; animation: appear 0.16s;
   }
+  @keyframes appear { from { opacity: 0; } }
   .now { position: absolute; top: 20px; bottom: 4px; width: 2px; margin-left: -1px; background: var(--accent); pointer-events: none; }
-  .now::before { content: ''; position: absolute; top: -4px; left: -3px; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
+  .now::before { content: ''; position: absolute; top: -4px; left: -3px; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); animation: pulse 2.4s infinite; }
+  @keyframes pulse {
+    0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 70%, transparent); }
+    70%, 100% { box-shadow: 0 0 0 8px transparent; }
+  }
 
-  /* Timer bar: start a task or add time to it */
+  /* Day: the timer bar */
   .form {
     flex: none; display: flex; align-items: center; gap: 12px; height: 68px;
     padding: 0 13px 0 20px; box-sizing: border-box; box-shadow: 0 -1px 0 var(--stroke), 0 1px 0 var(--stroke);
@@ -80,19 +148,22 @@
   .task {
     display: inline-flex; align-items: center; gap: 8px; height: 30px; max-width: 180px; padding: 0 12px; border: 0;
     border-radius: 8px; font-weight: 600; cursor: pointer; box-sizing: border-box;
+    transition: filter 0.15s, transform 0.15s var(--ease);
   }
-  .task:hover { filter: brightness(1.25); }
+  .task:hover { filter: brightness(1.25); transform: translateY(-1px); }
+  .task:active { transform: scale(0.96); }
   .task .dot { flex: none; width: 8px; height: 8px; border-radius: 99px; }
   .task span:last-child { color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-  /* The day's entries */
+  /* Day: the entries */
   .side { flex: 1; min-height: 0; display: flex; flex-direction: column; }
   .entries-title { flex: none; padding: 18px 20px 8px; }
-  #entries { flex: 1; min-height: 0; overflow-y: auto; padding: 0 6px 10px; }
-  #entries::-webkit-scrollbar { width: 10px; }
-  #entries::-webkit-scrollbar-thumb { background: var(--stroke-2); border: 3px solid var(--bg); border-radius: 99px; }
-  .entry { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 0 6px 0 14px; border-radius: 8px; }
+  #entries { flex: 1; min-height: 0; padding: 0 6px 10px; }
+  .entry { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 0 6px 0 14px; border-radius: 8px; transition: background 0.12s; }
+  .fresh .entry { animation: slide 0.26s var(--ease) both; animation-delay: calc(var(--i, 0) * 28ms); }
+  @keyframes slide { from { opacity: 0; transform: translateX(10px); } }
   .entry:hover, .entry.editing { background: var(--bg-hover); }
+  .entry.editing { animation: appear 0.16s; }
   .entry .when { flex: none; width: 92px; font-size: 12px; color: var(--faint); font-variant-numeric: tabular-nums; white-space: nowrap; }
   .entry .description { flex: 0 1 auto; min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .entry .description.none { color: var(--faint); font-weight: 500; }
@@ -100,34 +171,20 @@
   .entry .end { margin-left: auto; flex: none; display: flex; align-items: center; gap: 2px; }
   .entry .time { min-width: 62px; padding-right: 8px; text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
   .entry .actions { display: none; }
-  .entry:hover .actions { display: flex; }
+  .entry:hover .actions { display: flex; animation: appear 0.14s; }
   .entry:hover .time.fades { display: none; }
   .entry.running .stop-mark { color: var(--stop); }
   .entry.running .stop-mark:hover { color: var(--stop-hover); }
-  .entry .field {
-    height: 30px; padding: 0 10px; border: 0; border-radius: 8px; outline: 0; background: var(--bg);
-    color: var(--fg); font: inherit; box-shadow: inset 0 0 0 1px var(--stroke-2); box-sizing: border-box;
-  }
-  .entry .field:focus { box-shadow: inset 0 0 0 1px var(--muted); }
   .entry .field.text { flex: 1; min-width: 60px; font-weight: 600; }
   .entry .field.clock { flex: none; width: 62px; text-align: center; font-variant-numeric: tabular-nums; }
   .entry .dash { flex: none; color: var(--faint); margin: 0 -6px; }
   .entry .question { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .button {
-    flex: none; height: 30px; padding: 0 12px; border: 0; border-radius: 8px; font-weight: 600; white-space: nowrap; cursor: pointer;
-  }
-  .button.primary { background: var(--accent); color: var(--on-accent); }
-  .button.primary:hover { background: var(--accent-hover); }
-  .button.danger { background: var(--error); color: #fff; }
-  .button.danger:hover { filter: brightness(1.12); }
-  .button.plain { background: transparent; box-shadow: inset 0 0 0 1px var(--stroke-2); }
-  .button.plain:hover { background: var(--bg); }
   .note { padding: 14px; color: var(--faint); }
   .note .button { margin-top: 12px; height: 36px; padding: 0 16px; }
 
   /* A wide, low window: the strip runs across the top, the list stands beside the day and the timer bar. */
-  @media (min-width: 900px) {
-    body {
+  @container (min-width: 830px) {
+    .view-day {
       display: grid; grid-template-columns: minmax(520px, 42%) 1fr; grid-template-rows: auto auto auto auto auto 1fr;
       grid-template-areas: "strip strip" "day side" "form side" "hint side" "tasks side" ". side";
     }
@@ -139,53 +196,163 @@
     .side { grid-area: side; box-shadow: -1px 0 0 var(--stroke); min-width: 0; }
     .entries-title { padding-top: 22px; }
   }
+
+  /* Week: seven days as seven thin strips */
+  .week-scale, .week-row { display: grid; grid-template-columns: 132px 1fr 150px; align-items: center; column-gap: 16px; padding: 0 20px; }
+  .week-scale { flex: none; height: 22px; }
+  .week-scale .ticks { position: relative; height: 100%; }
+  .week-scale .ticks span { position: absolute; top: 4px; font-size: 11px; font-weight: 600; color: var(--faint); font-variant-numeric: tabular-nums; transform: translateX(-50%); }
+  .week-scale .ticks span:first-child { transform: none; }
+  .week-scale .ticks span:last-child { transform: translateX(-100%); }
+  .week-rows { flex: 1; min-height: 0; padding-bottom: 10px; }
+  .week-row { height: 52px; margin: 0 6px; padding: 0 14px; border-radius: 8px; cursor: pointer; transition: background 0.12s; animation: slide 0.28s var(--ease) both; animation-delay: calc(var(--i, 0) * 30ms); }
+  .week-row:hover { background: var(--bg-hover); }
+  .week-row.off { cursor: default; opacity: 0.45; }
+  .week-row.off:hover { background: transparent; }
+  .week-row .weekday { display: flex; align-items: baseline; gap: 8px; font-weight: 600; white-space: nowrap; }
+  .week-row .weekday .label { color: var(--faint); }
+  .week-row.today .weekday { color: var(--accent); }
+  .lane { position: relative; height: 26px; border-radius: 4px; background: color-mix(in srgb, var(--stroke) 45%, transparent); overflow: hidden; }
+  .lane i { position: absolute; top: 0; bottom: 0; border-radius: 3px; box-shadow: inset 0 0 0 1px var(--bg); min-width: 2px; }
+  .lane .tick { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--bg); opacity: 0.6; }
+  .lane .now-mark { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--accent); }
+  .week-row .sum { display: flex; flex-direction: column; gap: 7px; }
+  .week-row .sum b { font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; }
+  .week-row .sum b span { color: var(--faint); font-weight: 500; }
+
+  /* Tasks: time per task */
+  .table-head, .table-row { display: grid; grid-template-columns: minmax(180px, 1.6fr) 80px minmax(150px, 1fr) 80px 96px 34px; align-items: center; column-gap: 16px; }
+  .table-head { flex: none; height: 28px; padding: 0 26px 0 34px; color: var(--faint); }
+  .table-head .label:nth-child(2), .table-head .label:nth-child(4) { text-align: right; }
+  .table { flex: 1; min-height: 0; padding: 0 6px 10px; }
+  .table-row { min-height: 44px; padding: 0 6px 0 14px; border-radius: 8px; transition: background 0.12s; animation: slide 0.26s var(--ease) both; animation-delay: calc(var(--i, 0) * 24ms); }
+  .table-row:hover { background: var(--bg-hover); }
+  .table-row .what { display: flex; align-items: center; gap: 12px; min-width: 0; }
+  .table-row .what b { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; min-width: 0; }
+  .table-row .what .project { flex: 0 2 auto; }
+  .table-row .num { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .table-row .num.zero { color: var(--faint); font-weight: 500; }
+  .table-row .share { display: flex; align-items: center; gap: 12px; }
+  .table-row .share .meter { flex: 1; }
+  .table-row .share b { flex: none; width: 52px; text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .table-row .last { color: var(--faint); font-size: 12px; white-space: nowrap; }
+  .table-row .stop-mark { color: var(--stop); }
+
+  /* Settings */
+  .settings { flex: 1; min-height: 0; padding: 0 20px 20px; max-width: 760px; }
+  .setting { display: flex; align-items: center; gap: 16px; min-height: 56px; padding: 6px 0; box-shadow: 0 1px 0 var(--stroke); }
+  .setting .about { flex: 1; min-width: 0; }
+  .setting .about b { display: block; font-weight: 600; }
+  .setting .about span { display: block; margin-top: 3px; font-size: 12px; line-height: 1.34; color: var(--faint); }
+  .setting .field { width: 70px; text-align: center; font-variant-numeric: tabular-nums; }
+  .setting .unit { color: var(--faint); font-size: 12px; margin-left: -8px; }
+  .switch { flex: none; width: 36px; height: 20px; padding: 0; border: 0; border-radius: 99px; background: var(--stroke-2); cursor: pointer; position: relative; transition: background 0.2s; }
+  .switch::after { content: ''; position: absolute; top: 3px; left: 3px; width: 14px; height: 14px; border-radius: 50%; background: var(--fg); transition: transform 0.22s var(--ease), background 0.2s; }
+  .switch[aria-checked="true"] { background: var(--accent); }
+  .switch[aria-checked="true"]::after { transform: translateX(16px); background: var(--on-accent); }
+  .keys { display: grid; grid-template-columns: max-content 1fr; gap: 10px 20px; align-items: center; padding: 16px 0 4px; font-size: 12px; color: var(--faint); }
+  .keys kbd { font: 600 12px Inter, sans-serif; color: var(--fg); padding: 3px 7px; border-radius: 4px; box-shadow: inset 0 0 0 1px var(--stroke-2); white-space: nowrap; justify-self: start; }
 </style>
 </head>
 <body>
-<section class="day">
-  <div class="top">
-    <button class="icon-button" id="prev" title="Previous day">
-      <svg viewBox="0 0 16 16"><path fill-rule="evenodd" d="M9.208 3.293a1 1 0 0 1 1.32-.083l.094.083a1 1 0 0 1 0 1.414L7.33 8l3.292 3.293a1 1 0 0 1 .083 1.32l-.083.094a1 1 0 0 1-1.414 0l-4.001-4a1 1 0 0 1 0-1.414l4-4Z"/></svg>
-    </button>
-    <button class="icon-button" id="next" title="Next day">
-      <svg viewBox="0 0 16 16"><path fill-rule="evenodd" d="M6.792 3.293a1 1 0 0 0-1.32-.083l-.094.083a1 1 0 0 0 0 1.414L8.67 8l-3.292 3.293a1 1 0 0 0-.083 1.32l.083.094a1 1 0 0 0 1.414 0l4.001-4a1 1 0 0 0 0-1.414l-4-4Z"/></svg>
-    </button>
-    <span class="label name" id="dayName">Today</span><span class="label date" id="date"></span>
-    <span class="spacer"></span>
-    <button class="link" id="backToToday" hidden>Back to today</button>
-    <button class="icon-button" id="site" title="Open the Toggl Track website">
-      <svg viewBox="0 0 14 14"><path d="M8 1h5v5h-1.6V3.73L6.56 8.57 5.43 7.44l4.84-4.84H8V1zM2.6 2.6H6v1.6H2.6v7.2h7.2V8h1.6v3.4a1.6 1.6 0 0 1-1.6 1.6H2.6A1.6 1.6 0 0 1 1 11.4V4.2a1.6 1.6 0 0 1 1.6-1.6z"/></svg>
-    </button>
-  </div>
-  <div class="figures">
-    <span class="tracked" id="tracked">0:00:00</span>
-    <span class="goal" id="goal"></span>
-    <span class="left" id="left"></span>
-  </div>
-  <div class="meter" id="meter"><i id="fill" style="width:0"></i></div>
-  <div class="pace" id="pace"></div>
-</section>
+<nav class="rail" id="rail">
+  <button class="nav on" data-view="day" title="Day (Ctrl+1)">
+    <svg viewBox="0 0 16 16"><path d="M8 0a8 8 0 1 1 0 16A8 8 0 0 1 8 0Zm0 2a6 6 0 1 0 0 12A6 6 0 0 0 8 2Zm1 2v3.59l2.2 2.2-1.4 1.42L7 8.4V4h2Z"/></svg>Day
+  </button>
+  <button class="nav" data-view="week" title="Week (Ctrl+2)">
+    <svg viewBox="0 0 16 16"><path fill-rule="evenodd" d="M3 1a1 1 0 0 1 2 0v1h6V1a1 1 0 1 1 2 0v1h1a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H2a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h1V1Zm11 5H2v8h12V6Z"/></svg>Week
+  </button>
+  <button class="nav" data-view="tasks" title="Tasks (Ctrl+3)">
+    <svg viewBox="0 0 16 16"><path d="M2.5 1A1.5 1.5 0 1 1 2.5 4 1.5 1.5 0 0 1 2.5 1ZM6 1.5h9v2H6v-2ZM2.5 6.5a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3ZM6 7h9v2H6V7Zm-3.5 5a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3Zm3.5.5h9v2H6v-2Z"/></svg>Tasks
+  </button>
+  <span class="spacer"></span>
+  <button class="nav" data-view="settings" title="Settings (Ctrl+4)">
+    <svg viewBox="0 0 16 16"><path d="M5 1.5a2.5 2.5 0 0 1 2.3 1.5H15v2H7.3a2.5 2.5 0 0 1-4.6 0H1V3h1.7A2.5 2.5 0 0 1 5 1.5Zm6 8a2.5 2.5 0 0 1 2.3 1.5H15v2h-1.7a2.5 2.5 0 0 1-4.6 0H1v-2h7.7A2.5 2.5 0 0 1 11 9.5Z"/></svg>Settings
+  </button>
+  <button class="nav" id="site" title="Open the Toggl Track website">
+    <svg viewBox="0 0 14 14"><path d="M8 1h5v5h-1.6V3.73L6.56 8.57 5.43 7.44l4.84-4.84H8V1zM2.6 2.6H6v1.6H2.6v7.2h7.2V8h1.6v3.4a1.6 1.6 0 0 1-1.6 1.6H2.6A1.6 1.6 0 0 1 1 11.4V4.2a1.6 1.6 0 0 1 1.6-1.6z"/></svg>Toggl
+  </button>
+</nav>
 
-<div class="timeline" id="timeline" title="Drag across free time to add an entry there">
-  <div class="track" id="track">
-    <div id="hours"></div>
-    <div id="blocks"></div>
-    <div class="preview" id="preview" hidden></div>
-    <div class="now" id="now" hidden></div>
-  </div>
-</div>
+<div class="views">
+  <section class="view view-day on" id="view-day">
+    <section class="day" id="day">
+      <div class="top">
+        <button class="icon-button" id="prev" title="Previous day (Alt+Left)">
+          <svg viewBox="0 0 16 16"><path fill-rule="evenodd" d="M9.208 3.293a1 1 0 0 1 1.32-.083l.094.083a1 1 0 0 1 0 1.414L7.33 8l3.292 3.293a1 1 0 0 1 .083 1.32l-.083.094a1 1 0 0 1-1.414 0l-4.001-4a1 1 0 0 1 0-1.414l4-4Z"/></svg>
+        </button>
+        <button class="icon-button" id="next" title="Next day (Alt+Right)">
+          <svg viewBox="0 0 16 16"><path fill-rule="evenodd" d="M6.792 3.293a1 1 0 0 0-1.32-.083l-.094.083a1 1 0 0 0 0 1.414L8.67 8l-3.292 3.293a1 1 0 0 0-.083 1.32l.083.094a1 1 0 0 0 1.414 0l4.001-4a1 1 0 0 0 0-1.414l-4-4Z"/></svg>
+        </button>
+        <span class="label name" id="dayName">Today</span><span class="label date" id="date"></span>
+        <span class="spacer"></span>
+        <button class="link" id="backToToday" hidden>Back to today</button>
+      </div>
+      <div class="figures">
+        <span class="tracked" id="tracked">0:00:00</span>
+        <span class="goal" id="goal"></span>
+        <span class="left" id="left"></span>
+      </div>
+      <div class="meter" id="meter"><i id="fill" style="width:0"></i></div>
+      <div class="pace" id="pace"></div>
+    </section>
 
-<div class="form">
-  <input id="input" autocomplete="off" spellcheck="false" placeholder="What are you working on?">
-  <span id="chipSlot"></span>
-  <button class="timer-button" id="go"></button>
-</div>
-<div class="hint" id="hint"></div>
-<div class="tasks" id="tasks"></div>
+    <div class="timeline" id="timeline" title="Drag across free time to add an entry there">
+      <div class="track" id="track">
+        <div id="hours"></div>
+        <div id="gaps"></div>
+        <div id="blocks"></div>
+        <div class="preview" id="preview" hidden></div>
+        <div class="now" id="now" hidden></div>
+      </div>
+    </div>
 
-<div class="side">
-  <div class="label entries-title" id="entriesTitle">Time entries</div>
-  <div id="entries"></div>
+    <div class="form">
+      <input id="input" autocomplete="off" spellcheck="false" placeholder="What are you working on?">
+      <span id="chipSlot"></span>
+      <button class="timer-button" id="go"></button>
+    </div>
+    <div class="hint" id="hint"></div>
+    <div class="tasks" id="tasks"></div>
+
+    <div class="side">
+      <div class="label entries-title" id="entriesTitle">Time entries</div>
+      <div class="scroll" id="entries"></div>
+    </div>
+  </section>
+
+  <section class="view" id="view-week">
+    <div class="page-head">
+      <button class="icon-button" id="weekPrev" title="Last week">
+        <svg viewBox="0 0 16 16"><path fill-rule="evenodd" d="M9.208 3.293a1 1 0 0 1 1.32-.083l.094.083a1 1 0 0 1 0 1.414L7.33 8l3.292 3.293a1 1 0 0 1 .083 1.32l-.083.094a1 1 0 0 1-1.414 0l-4.001-4a1 1 0 0 1 0-1.414l4-4Z"/></svg>
+      </button>
+      <button class="icon-button" id="weekNext" title="This week">
+        <svg viewBox="0 0 16 16"><path fill-rule="evenodd" d="M6.792 3.293a1 1 0 0 0-1.32-.083l-.094.083a1 1 0 0 0 0 1.414L8.67 8l-3.292 3.293a1 1 0 0 0-.083 1.32l.083.094a1 1 0 0 0 1.414 0l4.001-4a1 1 0 0 0 0-1.414l-4-4Z"/></svg>
+      </button>
+      <span class="label name" id="weekName">This week</span><span class="label date" id="weekDates"></span>
+      <span class="spacer"></span>
+      <div class="stat"><span class="label">Week total</span><b id="weekTotal"></b></div>
+      <div class="stat"><span class="label">Daily average</span><b id="weekAverage"></b></div>
+      <div class="stat"><span class="label">Goal reached</span><b id="weekGoals"></b></div>
+    </div>
+    <div class="week-scale"><span></span><div class="ticks"><span style="left:0">0:00</span><span style="left:25%">6:00</span><span style="left:50%">12:00</span><span style="left:75%">18:00</span><span style="left:100%">24:00</span></div><span></span></div>
+    <div class="week-rows scroll" id="weekRows"></div>
+  </section>
+
+  <section class="view" id="view-tasks">
+    <div class="page-head">
+      <span class="label name">Tasks</span><span class="label date">last 14 days</span>
+    </div>
+    <div class="table-head">
+      <span class="label">Task</span><span class="label">Today</span><span class="label">This week</span><span class="label">14 days</span><span class="label">Last tracked</span><span></span>
+    </div>
+    <div class="table scroll" id="taskRows"></div>
+  </section>
+
+  <section class="view" id="view-settings">
+    <div class="page-head"><span class="label name">Settings</span></div>
+    <div class="settings scroll" id="settings"></div>
+  </section>
 </div>
 
 <script>
@@ -198,42 +365,69 @@
   const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   /** The narrowest an hour gets on the strip, px. A wider window stretches the day to fill it. */
   const MIN_HOUR_WIDTH = 56;
-  let hourWidth = MIN_HOUR_WIDTH;
   /** The strip snaps to this many minutes when a range is dragged. */
   const SNAP_MINUTES = 5;
-  /** How many days back can be opened: the entries the app loads from Toggl cover about nine. */
-  const DAYS_BACK = 7;
+  /** How many days back can be opened: as far as the entries the app loads from Toggl reach. */
+  const DAYS_BACK = 13;
+  /** Untracked time between entries is offered for filling when it is this long, minutes. */
+  const GAP_MINUTES = { min: 10, max: 180 };
   const $ = (id) => document.getElementById(id);
   const { post, clock, hoursMinutes, timeOfDay, pad } = Toggl;
   const bridge = (payload) => post({ cmd: 'bridge', payload });
   const make = (tag, properties) => Object.assign(document.createElement(tag), properties);
+  const bold = (text) => make('b', { textContent: text });
+  const taskName = (entry) => bold(entry.description || 'no description');
+  const shortDate = (date) => `${MONTHS[date.getMonth()]} ${date.getDate()}`;
 
-  let state = { auth: true, current: null, today: 0, todayEntries: [], pastEntries: [], goal: null, defaultProject: null, recent: [] };
+  let state = { auth: true, current: null, today: 0, todayEntries: [], pastEntries: [], goal: null, weekStart: 1, defaultProject: null, recent: [], settings: null };
+  let view = 'day';     // which page of the menu is open
   let dayOffset = 0;    // the day on screen: 0 = today, -1 = yesterday, ...
+  let weekOffset = 0;   // the week on screen: 0 = this week, -1 = last week
   let project;          // the project new entries go to: undefined = the default one, null = none
   let mode = null;      // { id, kind: 'edit' | 'delete' } for the entry row being changed
   let drag = null;      // { from, to } in minutes of the day while a range is dragged on the strip
+  let hourWidth = MIN_HOUR_WIDTH;
   let error = null;
   let errorTimer = 0;
   let drawnEntries = '';
   let drawnBlocks = '';
+  let drawnSettings = '';
   let themeRevision = 0;
+  let goalWasReached = null; // whether today's goal was already reached at the last look
 
-  // The day on screen
-  const dayStart = () => { const now = new Date(); return new Date(now.getFullYear(), now.getMonth(), now.getDate() + dayOffset).getTime(); };
-  const dayEnd = () => { const now = new Date(); return new Date(now.getFullYear(), now.getMonth(), now.getDate() + dayOffset + 1).getTime(); };
+  // Days and entries
+  const dayAt = (offset) => { const now = new Date(); return new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset).getTime(); };
+  const dayStart = () => dayAt(dayOffset);
   const isToday = () => dayOffset === 0;
-  /** The finished entries of the day on screen, latest first. */
-  function dayEntries() {
-    if (isToday()) return state.todayEntries;
-    const from = dayStart(), to = dayEnd();
-    return state.pastEntries.filter((entry) => entry.start >= from && entry.start < to);
+  const finishedEntries = () => [...state.todayEntries, ...state.pastEntries];
+  /** Finished entries that started within [from, to), latest first. */
+  const entriesBetween = (from, to) => finishedEntries().filter((entry) => entry.start >= from && entry.start < to);
+  const dayEntries = () => (isToday() ? state.todayEntries : entriesBetween(dayStart(), dayAt(dayOffset + 1)));
+  const runningNow = () => (state.auth && state.current ? state.current : null);
+  const running = () => (isToday() ? runningNow() : null);
+  const lengthOf = (entry) => ((entry.stop || Date.now()) - entry.start) / 1000;
+  /** Seconds tracked on the day `offset` days from today, the running timer included. */
+  function trackedOn(offset) {
+    const current = offset === 0 ? runningNow() : null;
+    const finished = offset === 0 ? state.today : entriesBetween(dayAt(offset), dayAt(offset + 1)).reduce((sum, entry) => sum + lengthOf(entry), 0);
+    return finished + (current ? Math.max(0, lengthOf(current)) : 0);
   }
-  const running = () => (isToday() && state.auth && state.current ? state.current : null);
   const activeProject = () => (project === undefined ? state.defaultProject : project);
   // The task an amount of time goes to when nothing else is typed.
   const lastTask = () => running() || dayEntries()[0] || state.todayEntries[0] || state.recent[0] || null;
 
+  // The menu
+  function showView(name) {
+    view = name;
+    for (const button of document.querySelectorAll('.nav[data-view]')) button.classList.toggle('on', button.dataset.view === name);
+    for (const page of document.querySelectorAll('.view')) page.classList.toggle('on', page.id === `view-${name}`);
+    if (name === 'week') renderWeek(true);
+    if (name === 'tasks') renderTasks(true);
+    if (name === 'settings') renderSettings(true);
+    if (name === 'day') { buildHours(); renderStrip(); centerStrip(); $('input').focus(); }
+  }
+
+  // Day: the timer bar
   // What Enter (or the round button) will do with the text in the box.
   function plan() {
     const parsed = Toggl.parseEntry($('input').value);
@@ -262,9 +456,6 @@
     renderForm();
   }
 
-  const bold = (text) => make('b', { textContent: text });
-  const taskName = (entry) => bold(entry.description || 'no description');
-
   function renderForm() {
     const slot = $('chipSlot');
     slot.textContent = '';
@@ -275,7 +466,7 @@
       chip.addEventListener('click', () => { project = null; renderForm(); $('input').focus(); });
       slot.append(chip);
     }
-    $('go').innerHTML = Toggl.ICON_PLAY;
+    if (!$('go').firstChild) $('go').innerHTML = Toggl.ICON_PLAY;
 
     const hint = $('hint');
     const typed = $('input').value.trim();
@@ -326,24 +517,21 @@
     }
   }
 
-  // The figures of the day; today they change every second.
+  // Day: the figures; today they change every second.
   function renderDay() {
     const start = new Date(dayStart());
     $('dayName').textContent = isToday() ? 'Today' : dayOffset === -1 ? 'Yesterday' : DAYS[start.getDay()];
-    $('date').textContent = `${DAYS[start.getDay()].slice(0, 3)}, ${MONTHS[start.getMonth()]} ${start.getDate()}`;
+    $('date').textContent = `${DAYS[start.getDay()].slice(0, 3)}, ${shortDate(start)}`;
     $('next').disabled = isToday();
     $('prev').disabled = dayOffset <= -DAYS_BACK;
     $('backToToday').hidden = isToday();
 
     const current = running();
-    const elapsed = current ? Math.max(0, (Date.now() - current.start) / 1000) : 0;
-    const finished = isToday() ? state.today : dayEntries().reduce((sum, entry) => sum + (entry.stop - entry.start) / 1000, 0);
-    const tracked = finished + elapsed;
-    const goal = state.goal || Toggl.DEFAULT_GOAL_SECONDS;
+    const tracked = trackedOn(dayOffset);
+    const goal = Toggl.goalOf(state);
     const left = goal - tracked;
     $('tracked').textContent = clock(tracked);
     $('goal').textContent = `of ${hoursMinutes(goal)}`;
-    $('goal').title = state.goal ? 'Your daily goal in Toggl Track' : 'Default daily goal';
     $('left').textContent = left > 0 ? `${hoursMinutes(left + 59)} left` : `Goal reached, +${hoursMinutes(-left)}`;
     $('left').classList.toggle('done', left <= 0);
     $('meter').classList.toggle('done', left <= 0);
@@ -353,17 +541,28 @@
       : current ? `Goal at ${timeOfDay(Date.now() + left * 1000)} if the timer keeps running`
       : 'The timer is not running';
     const live = $('liveClock');
-    if (live && current) live.textContent = clock(elapsed);
+    if (live && current) live.textContent = clock(lengthOf(current));
     tickStrip();
+
+    // Crossing today's goal while the window is open is worth a moment.
+    const reached = state.auth && trackedOn(0) >= goal;
+    if (goalWasReached === false && reached && isToday() && view === 'day') {
+      const box = $('meter').getBoundingClientRect();
+      Toggl.celebrate(box.right - 8, box.top);
+    }
+    if (state.auth && (state.today > 0 || state.current || goalWasReached !== null)) goalWasReached = reached;
   }
 
-  // The strip
+  // Day: the strip
   const xOf = (ms) => ((ms - dayStart()) / 3600000) * hourWidth;
   const clockOfMinutes = (minutes) => `${Math.floor(minutes / 60)}:${pad(minutes % 60)}`;
+  const minutesOfDay = (ms) => (ms - dayStart()) / 60000;
 
   // Lays out the hour grid for the strip's current width; the blocks follow in renderStrip.
   function buildHours() {
-    hourWidth = Math.max(MIN_HOUR_WIDTH, $('timeline').clientWidth / 24);
+    const width = $('timeline').clientWidth;
+    if (!width) return;
+    hourWidth = Math.max(MIN_HOUR_WIDTH, width / 24);
     $('track').style.width = `${24 * hourWidth}px`;
     $('hours').textContent = '';
     for (let hour = 0; hour < 24; hour++) {
@@ -375,6 +574,17 @@
     drawnBlocks = '';
   }
 
+  // Puts a range (minutes of the day) into the box as text, after the task: Enter adds it.
+  function useRange(from, to) {
+    const typed = Toggl.parseEntry($('input').value).description;
+    const task = typed || (lastTask() ? lastTask().description : '');
+    $('input').value = `${task} ${clockOfMinutes(from)}-${clockOfMinutes(to)}`.trim();
+    $('input').focus();
+    if (!task) $('input').setSelectionRange(0, 0);
+    error = null;
+    renderForm();
+  }
+
   function blockElement(entry, isRunning) {
     const end = isRunning ? Date.now() : entry.stop;
     const width = Math.max(3, xOf(end) - xOf(entry.start));
@@ -383,7 +593,7 @@
     block.style.width = `${width}px`;
     block.style.background = Toggl.projectTint(entry.project_color);
     block.title = `${entry.description || 'No description'}${entry.project_name ? ' · ' + entry.project_name : ''}\n` +
-      `${timeOfDay(entry.start)} – ${isRunning ? 'now' : timeOfDay(entry.stop)}` + (isRunning ? '' : `, ${hoursMinutes((entry.stop - entry.start) / 1000)}`);
+      `${timeOfDay(entry.start)} – ${isRunning ? 'now' : timeOfDay(entry.stop)}` + (isRunning ? '' : `, ${hoursMinutes(lengthOf(entry))}`);
     if (width >= 26) {
       block.append(bold(entry.description || '—'));
       if (width >= 64 && entry.project_name) {
@@ -391,32 +601,55 @@
         name.style.color = Toggl.projectColor(entry.project_color);
         block.append(name);
       }
-      const length = make('span', { className: 'length', textContent: isRunning ? '' : hoursMinutes((entry.stop - entry.start) / 1000) });
+      const length = make('span', { className: 'length', textContent: isRunning ? '' : hoursMinutes(lengthOf(entry)) });
       if (isRunning) length.id = 'runningLength';
       block.append(length);
     }
     if (isRunning) block.id = 'runningBlock';
-    block.addEventListener('click', () => {
-      mode = { id: entry.id, kind: 'edit' };
-      renderEntries(true);
-    });
+    block.addEventListener('click', () => { mode = { id: entry.id, kind: 'edit' }; renderEntries(true); });
     return block;
+  }
+
+  // Untracked stretches between the day's entries, as dashed slots that fill the box on a click.
+  function gapElements(entries, current) {
+    const spans = entries.map((entry) => [entry.start, entry.stop]);
+    if (current) spans.push([current.start, Date.now()]);
+    spans.sort((a, b) => a[0] - b[0]);
+    const slots = [];
+    for (let i = 1; i < spans.length; i++) {
+      const from = Math.ceil(minutesOfDay(spans[i - 1][1]));
+      const to = Math.floor(minutesOfDay(spans[i][0]));
+      if (to - from < GAP_MINUTES.min || to - from > GAP_MINUTES.max) continue;
+      const slot = make('div', { className: 'gap', title: `Not tracked: ${clockOfMinutes(from)} – ${clockOfMinutes(to)}. Click to add an entry here.` });
+      const width = ((to - from) / 60) * hourWidth - 2;
+      slot.style.left = `${(from / 60) * hourWidth + 1}px`;
+      slot.style.width = `${width}px`;
+      slot.textContent = width >= 40 ? `+ ${hoursMinutes((to - from) * 60)}` : '+';
+      slot.addEventListener('click', () => useRange(from, to));
+      slot.addEventListener('mousedown', (event) => event.stopPropagation());
+      slots.push(slot);
+    }
+    return slots;
   }
 
   // Blocks are rebuilt when the entries or the day change; the running one grows in tickStrip.
   function renderStrip() {
     const current = running();
     const entries = dayEntries();
-    const key = JSON.stringify([dayOffset, themeRevision, state.auth, current && [current.id, current.description, current.start, current.project_id],
+    const key = JSON.stringify([dayOffset, themeRevision, hourWidth, state.auth, current && [current.id, current.description, current.start, current.project_id],
       entries.map((entry) => [entry.id, entry.description, entry.start, entry.stop, entry.project_id])]);
     if (key !== drawnBlocks) {
       drawnBlocks = key;
       const blocks = $('blocks');
       blocks.textContent = '';
+      $('gaps').textContent = '';
       if (state.auth) {
+        $('gaps').append(...gapElements(entries, current));
         for (const entry of entries) blocks.append(blockElement(entry, false));
         if (current) blocks.append(blockElement(current, true));
       }
+      $('track').classList.add('fresh');
+      setTimeout(() => $('track').classList.remove('fresh'), 500);
     }
     tickStrip();
   }
@@ -430,7 +663,7 @@
     if (block && current) {
       block.style.width = `${Math.max(3, xOf(Date.now()) - xOf(current.start))}px`;
       const length = $('runningLength');
-      if (length) length.textContent = hoursMinutes((Date.now() - current.start) / 1000);
+      if (length) length.textContent = hoursMinutes(lengthOf(current));
     }
   }
 
@@ -483,14 +716,7 @@
     if (!drag) return;
     const from = Math.min(drag.from, drag.to), to = Math.max(drag.from, drag.to);
     drag = null;
-    if (to - from >= SNAP_MINUTES) {
-      // The range goes into the box as text, after the task: Enter adds it, and the task can still be changed.
-      const typed = Toggl.parseEntry($('input').value).description;
-      const task = typed || (lastTask() ? lastTask().description : '');
-      $('input').value = `${task} ${clockOfMinutes(from)}-${clockOfMinutes(to)}`.trim();
-      $('input').focus();
-      if (!task) $('input').setSelectionRange(0, 0);
-    }
+    if (to - from >= SNAP_MINUTES) return useRange(from, to);
     error = null;
     renderForm();
   });
@@ -499,8 +725,17 @@
     event.preventDefault();
     $('timeline').scrollLeft += event.deltaY;
   }, { passive: false });
+  // The strip is rebuilt when its width changes: a wide window shows the whole day at once.
+  new ResizeObserver(() => {
+    const width = $('timeline').clientWidth;
+    if (!width || Math.abs(Math.max(MIN_HOUR_WIDTH, width / 24) - hourWidth) < 0.01) return;
+    buildHours();
+    renderStrip();
+    renderPreview();
+    centerStrip();
+  }).observe($('timeline'));
 
-  // The list of entries
+  // Day: the list of entries
   function iconButton(svg, title, onClick, className) {
     const button = make('button', { className: 'icon-button' + (className ? ' ' + className : ''), title });
     button.innerHTML = svg;
@@ -551,7 +786,7 @@
   function deleteRow(entry) {
     const row = make('div', { className: 'entry editing' });
     const question = make('span', { className: 'question' });
-    question.append('Delete ', taskName(entry), ` (${hoursMinutes(Math.round((entry.stop - entry.start) / 1000))})?`);
+    question.append('Delete ', taskName(entry), ` (${hoursMinutes(Math.round(lengthOf(entry)))})?`);
     const end = make('span', { className: 'end' });
     end.style.gap = '8px';
     end.append(
@@ -573,7 +808,7 @@
     const end = make('span', { className: 'end' });
     const actions = make('span', { className: 'actions' });
     const edit = iconButton(ICON_EDIT, 'Edit', () => { mode = { id: entry.id, kind: 'edit' }; renderEntries(true); });
-    const time = make('span', { className: 'time', textContent: clock(((isRunning ? Date.now() : entry.stop) - entry.start) / 1000) });
+    const time = make('span', { className: 'time', textContent: clock(lengthOf(entry)) });
     if (isRunning) {
       time.id = 'liveClock';
       actions.append(edit);
@@ -596,11 +831,14 @@
     const entries = dayEntries();
     const key = JSON.stringify([dayOffset, themeRevision, state.auth, current && [current.id, current.description, current.start, current.project_id],
       entries.map((entry) => [entry.id, entry.description, entry.start, entry.stop, entry.project_id])]);
-    if (!force && key === drawnEntries) return;
+    const changed = key !== drawnEntries;
+    if (!force && !changed) return;
     drawnEntries = key;
     const list = $('entries');
     const scroll = list.scrollTop;
     list.textContent = '';
+    // Rows slide in when the entries themselves changed, not when a row is merely opened for editing.
+    list.classList.toggle('fresh', changed);
     $('entriesTitle').hidden = !state.auth;
     if (!state.auth) {
       const note = make('div', { className: 'note' });
@@ -611,6 +849,7 @@
     }
     if (current) list.append(entryRow(current, true));
     for (const entry of entries) list.append(entryRow(entry, false));
+    [...list.children].forEach((row, index) => row.style.setProperty('--i', Math.min(index, 12)));
     if (!list.children.length) {
       list.append(make('div', { className: 'note', textContent: isToday() ? 'Nothing tracked today yet.' : 'Nothing was tracked on this day.' }));
     }
@@ -624,34 +863,252 @@
     renderForm();
   }
 
-  function renderAll() {
-    renderForm();
-    renderEntries(false);
-    renderStrip();
-    renderDay();
-  }
-
   function showDay(offset) {
     dayOffset = Math.max(-DAYS_BACK, Math.min(0, offset));
     mode = null;
     error = null;
     renderAll();
     centerStrip();
+    $('day').classList.remove('switched');
+    void $('day').offsetWidth; // restarts the little settle animation
+    $('day').classList.add('switched');
   }
 
+  // Week
+  /** Offset (days from today) of the first day of the week on screen. */
+  function weekFirstDay() {
+    const sinceWeekStart = (new Date().getDay() - (state.weekStart || 0) + 7) % 7;
+    return -sinceWeekStart + weekOffset * 7;
+  }
+
+  function laneElement(offset) {
+    const from = dayAt(offset), length = dayAt(offset + 1) - from;
+    const lane = make('div', { className: 'lane' });
+    for (const mark of [25, 50, 75]) { const tick = make('span', { className: 'tick' }); tick.style.left = `${mark}%`; lane.append(tick); }
+    const spans = entriesBetween(from, from + length).map((entry) => [entry, entry.stop]);
+    if (offset === 0 && runningNow()) spans.push([runningNow(), Date.now()]);
+    for (const [entry, end] of spans) {
+      const bar = make('i', { title: `${entry.description || 'No description'} · ${timeOfDay(entry.start)} – ${entry.stop ? timeOfDay(end) : 'now'}` });
+      bar.style.left = `${((entry.start - from) / length) * 100}%`;
+      bar.style.width = `${((end - entry.start) / length) * 100}%`;
+      bar.style.background = Toggl.projectColor(entry.project_color);
+      lane.append(bar);
+    }
+    if (offset === 0) { const mark = make('span', { className: 'now-mark' }); mark.style.left = `${((Date.now() - from) / length) * 100}%`; lane.append(mark); }
+    return lane;
+  }
+
+  // `animate` rebuilds the rows with their entrance; without it they are swapped in place.
+  function renderWeek(animate) {
+    const first = weekFirstDay();
+    const goal = Toggl.goalOf(state);
+    $('weekName').textContent = weekOffset === 0 ? 'This week' : 'Last week';
+    $('weekDates').textContent = `${shortDate(new Date(dayAt(first)))} – ${shortDate(new Date(dayAt(first + 6)))}`;
+    $('weekNext').disabled = weekOffset === 0;
+    $('weekPrev').disabled = weekOffset === -1;
+
+    const rows = $('weekRows');
+    if (animate || rows.children.length !== 7) { animate = true; rows.textContent = ''; }
+    let total = 0, worked = 0, reached = 0;
+    for (let i = 0; i < 7; i++) {
+      const offset = first + i;
+      const date = new Date(dayAt(offset));
+      const tracked = offset > 0 || !state.auth ? 0 : trackedOn(offset);
+      total += tracked;
+      if (tracked > 0) worked += 1;
+      if (tracked >= goal) reached += 1;
+      const reachable = offset <= 0 && offset >= -DAYS_BACK;
+      const row = make('div', { className: 'week-row' + (offset === 0 ? ' today' : '') + (reachable ? '' : ' off') });
+      row.style.setProperty('--i', i);
+      const weekday = make('span', { className: 'weekday' });
+      weekday.append(DAYS[date.getDay()].slice(0, 3), make('span', { className: 'label', textContent: shortDate(date) }));
+      const sum = make('span', { className: 'sum' });
+      const figure = bold(offset > 0 ? '—' : hoursMinutes(tracked));
+      if (offset <= 0) figure.append(make('span', { textContent: ` / ${hoursMinutes(goal)}` }));
+      const meter = make('div', { className: 'meter' + (tracked >= goal ? ' done' : '') });
+      const fill = make('i');
+      const share = `${Math.min(100, (tracked / goal) * 100)}%`;
+      fill.style.width = animate ? '0' : share;
+      if (animate) requestAnimationFrame(() => requestAnimationFrame(() => { fill.style.width = share; }));
+      meter.append(fill);
+      sum.append(figure, meter);
+      row.append(weekday, laneElement(offset), sum);
+      if (reachable) {
+        row.title = 'Open this day';
+        row.addEventListener('click', () => { showView('day'); showDay(offset); });
+      }
+      if (animate) {
+        rows.append(row);
+      } else {
+        row.style.animation = 'none';
+        rows.children[i].replaceWith(row);
+      }
+    }
+    $('weekTotal').textContent = clock(total);
+    $('weekAverage').textContent = worked ? hoursMinutes(total / worked) : '—';
+    $('weekGoals').textContent = `${reached} of 7 days`;
+  }
+
+  // Tasks
+  function renderTasks(animate) {
+    const weekFrom = dayAt(-((new Date().getDay() - (state.weekStart || 0) + 7) % 7));
+    const todayFrom = dayAt(0);
+    const tasks = new Map();
+    const all = finishedEntries();
+    if (runningNow()) all.push(runningNow());
+    for (const entry of all) {
+      const key = `${entry.description}|${entry.project_id || 0}`;
+      const task = tasks.get(key) || { entry, today: 0, week: 0, total: 0, last: 0, running: false };
+      const seconds = Math.max(0, lengthOf(entry));
+      task.total += seconds;
+      if (entry.start >= weekFrom) task.week += seconds;
+      if (entry.start >= todayFrom) task.today += seconds;
+      if (entry.start > task.last) { task.last = entry.start; task.entry = entry; }
+      if (!entry.stop) task.running = true;
+      tasks.set(key, task);
+    }
+    const sorted = [...tasks.values()].sort((a, b) => b.week - a.week || b.total - a.total);
+    const most = Math.max(1, ...sorted.map((task) => task.week));
+    const list = $('taskRows');
+    list.textContent = '';
+    if (!state.auth || !sorted.length) {
+      list.append(make('div', { className: 'note', textContent: state.auth ? 'Nothing tracked in the last 14 days.' : 'Log in to Toggl Track to see your tasks.' }));
+      return;
+    }
+    sorted.forEach((task, index) => {
+      const row = make('div', { className: 'table-row' });
+      row.style.setProperty('--i', Math.min(index, 14));
+      if (!animate) row.style.animation = 'none';
+      const what = make('span', { className: 'what' });
+      what.append(bold(task.entry.description || 'No description'));
+      if (task.entry.project_name) what.append(Toggl.projectElement(task.entry.project_name, task.entry.project_color, false));
+      const number = (seconds) => make('span', { className: 'num' + (seconds ? '' : ' zero'), textContent: seconds ? hoursMinutes(seconds) : '—' });
+      const share = make('span', { className: 'share' });
+      const meter = make('div', { className: 'meter' });
+      const fill = make('i');
+      const width = `${(task.week / most) * 100}%`;
+      fill.style.background = Toggl.projectColor(task.entry.project_color);
+      fill.style.width = animate ? '0' : width;
+      if (animate) requestAnimationFrame(() => requestAnimationFrame(() => { fill.style.width = width; }));
+      meter.append(fill);
+      share.append(meter, bold(task.week ? hoursMinutes(task.week) : '—'));
+      const last = task.running ? 'Running now' : task.last >= todayFrom ? `Today, ${timeOfDay(task.last)}`
+        : task.last >= dayAt(-1) ? 'Yesterday' : shortDate(new Date(task.last));
+      row.append(what, number(task.today), share, number(task.total), make('span', { className: 'last', textContent: last }),
+        task.running ? iconButton(ICON_STOP, 'Stop timer', () => bridge({ op: 'stop' }), 'stop-mark')
+          : iconButton(ICON_CONTINUE, 'Start the timer for this task', () => bridge({ op: 'start', entry: task.entry })));
+      list.append(row);
+    });
+  }
+
+  // Settings
+  const saveSettings = (values) => post({ cmd: 'settings', values });
+  // "7:30", "7.5" or "7,5" hours as minutes, or null.
+  function parseHours(text) {
+    const clockLike = text.trim().match(/^(\d{1,2}):(\d{2})$/);
+    if (clockLike) return +clockLike[1] * 60 + +clockLike[2];
+    const number = parseFloat(text.trim().replace(',', '.'));
+    return Number.isFinite(number) && number > 0 && number <= 24 ? Math.round(number * 60) : null;
+  }
+
+  function settingRow(title, about, ...controls) {
+    const row = make('div', { className: 'setting' });
+    const text = make('div', { className: 'about' });
+    text.append(bold(title), make('span', { textContent: about }));
+    row.append(text, ...controls);
+    return row;
+  }
+
+  function switchControl(on, onChange) {
+    const control = make('button', { className: 'switch' });
+    control.setAttribute('role', 'switch');
+    control.setAttribute('aria-checked', String(on));
+    control.addEventListener('click', () => {
+      const next = control.getAttribute('aria-checked') !== 'true';
+      control.setAttribute('aria-checked', String(next));
+      onChange(next);
+    });
+    return control;
+  }
+
+  // A switch with a number of minutes beside it: off sends 0, on sends the number.
+  function timedSetting(title, about, minutes, fallback, key) {
+    const field = make('input', { className: 'field', value: String(minutes || fallback), disabled: !minutes });
+    field.addEventListener('change', () => {
+      const value = Math.round(parseFloat(field.value.replace(',', '.')));
+      if (Number.isFinite(value) && value > 0) saveSettings({ [key]: value }); else field.value = String(minutes || fallback);
+    });
+    field.addEventListener('keydown', (event) => { if (event.key === 'Enter') field.blur(); });
+    const toggle = switchControl(!!minutes, (on) => {
+      field.disabled = !on;
+      saveSettings({ [key]: on ? Math.max(1, Math.round(parseFloat(field.value)) || fallback) : 0 });
+    });
+    return settingRow(title, about, field, make('span', { className: 'unit', textContent: 'min' }), toggle);
+  }
+
+  // Rebuilt only when the settings change, so a number being typed is not wiped by a timer update.
+  function renderSettings(force) {
+    const settings = state.settings || {};
+    const key = JSON.stringify([settings, state.goal]);
+    if (!force && key === drawnSettings) return;
+    drawnSettings = key;
+    const box = $('settings');
+    box.textContent = '';
+    const own = !!settings.goal_seconds;
+    const goalField = make('input', { className: 'field', value: hoursMinutes(Toggl.goalOf(state)), disabled: !own, title: 'Hours, like 7:30 or 7.5' });
+    goalField.addEventListener('change', () => {
+      const minutes = parseHours(goalField.value);
+      if (minutes) saveSettings({ goal_minutes: minutes }); else goalField.value = hoursMinutes(Toggl.goalOf(state));
+    });
+    goalField.addEventListener('keydown', (event) => { if (event.key === 'Enter') goalField.blur(); });
+    box.append(
+      settingRow('Daily goal', own ? 'Your own target for a working day.'
+        : state.goal ? `Taken from your goal in Toggl Track (${hoursMinutes(state.goal)}). Switch on to set your own.`
+        : 'No daily goal found in Toggl Track, so 7:30 is used. Switch on to set your own.',
+        goalField, make('span', { className: 'unit', textContent: 'h' }),
+        switchControl(own, (on) => saveSettings({ goal_minutes: on ? (parseHours(goalField.value) || 450) : 0 }))),
+      timedSetting('Idle detection', 'With the timer running and nobody at the computer for this long, ask on return what to do with that time.',
+        settings.idle_minutes, 5, 'idle_minutes'),
+      timedSetting('Remind me to track', 'At the computer this long with no timer running and the goal not reached: a small reminder.',
+        settings.remind_minutes, 15, 'remind_minutes'),
+      settingRow('Mini timer', 'A small strip that stays on top of other windows.', switchControl(!!settings.mini, (on) => saveSettings({ mini: on }))),
+      settingRow('Start with Windows', 'Starts in the tray when you sign in.', switchControl(!!settings.autostart, (on) => saveSettings({ autostart: on }))));
+    const keys = make('div', { className: 'keys' });
+    for (const [combo, what] of [['Ctrl+Alt+Space', 'Quick entry from anywhere'], ['Ctrl+Alt+S', 'Stop the timer, or continue the last task'],
+      ['Alt+Left / Alt+Right', 'Previous or next day'], ['Ctrl+1 … Ctrl+4', 'Day, Week, Tasks, Settings'], ['Esc', 'Hide this window']]) {
+      keys.append(make('kbd', { textContent: combo }), make('span', { textContent: what }));
+    }
+    box.append(keys);
+  }
+
+  function renderAll() {
+    renderForm();
+    renderEntries(false);
+    renderStrip();
+    renderDay();
+    if (view === 'week') renderWeek(false);
+    if (view === 'tasks') renderTasks(false);
+    if (view === 'settings') renderSettings(false);
+  }
+
+  for (const button of document.querySelectorAll('.nav[data-view]')) button.addEventListener('click', () => showView(button.dataset.view));
+  $('site').addEventListener('click', () => post({ cmd: 'open' }));
   $('prev').addEventListener('click', () => showDay(dayOffset - 1));
   $('next').addEventListener('click', () => showDay(dayOffset + 1));
   $('backToToday').addEventListener('click', () => showDay(0));
+  $('weekPrev').addEventListener('click', () => { weekOffset = -1; renderWeek(true); });
+  $('weekNext').addEventListener('click', () => { weekOffset = 0; renderWeek(true); });
   $('input').addEventListener('input', () => { error = null; renderForm(); });
   $('go').addEventListener('click', act);
-  $('site').addEventListener('click', () => post({ cmd: 'open' }));
   window.addEventListener('keydown', (event) => {
-    if (event.altKey && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+    const page = { 1: 'day', 2: 'week', 3: 'tasks', 4: 'settings' }[event.key];
+    if (event.ctrlKey && !event.altKey && page) { event.preventDefault(); return showView(page); }
+    if (event.altKey && view === 'day' && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
       event.preventDefault();
       return showDay(dayOffset + (event.key === 'ArrowLeft' ? -1 : 1));
     }
     if (event.target !== $('input')) {
-      if (event.key === 'Escape') post({ cmd: 'hideToday' });
+      if (event.key === 'Escape' && !(event.target instanceof HTMLInputElement)) post({ cmd: 'hideToday' });
       return;
     }
     if (event.key === 'Enter') {
@@ -667,14 +1124,6 @@
   window.addEventListener('contextmenu', (event) => {
     if (!(event.target instanceof HTMLInputElement)) event.preventDefault();
   });
-  // The strip is rebuilt when its width changes: a wide window shows the whole day at once.
-  new ResizeObserver(() => {
-    if (Math.abs(Math.max(MIN_HOUR_WIDTH, $('timeline').clientWidth / 24) - hourWidth) < 0.01) return;
-    buildHours();
-    renderStrip();
-    renderPreview();
-    centerStrip();
-  }).observe($('timeline'));
 
   let centred = false;
   window.__ui = {
@@ -691,16 +1140,19 @@
     // The window was brought up: today, ready to type, with the default project back in place.
     open() {
       project = undefined;
+      showView('day');
       showDay(0);
       $('input').focus();
     },
   };
 
   buildHours();
-  setInterval(renderDay, 1000);
+  // The day's figures tick every second; the week's rows are refreshed twice a minute.
+  let ticks = 0;
+  setInterval(() => { renderDay(); if (view === 'week' && ++ticks % 30 === 0) renderWeek(false); }, 1000);
   renderAll();
   centerStrip();
-  // Ask the shell for the theme and the timer state it already has.
+  // Ask the shell for the theme, the settings and the timer state it already has.
   post({ cmd: 'ready' });
 </script>
 </body>

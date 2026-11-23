@@ -44,7 +44,12 @@
   #message { flex: none; padding: 9px 21px; color: var(--error); box-shadow: 0 -1px 0 var(--stroke); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
   /* Idle prompt: one of Toggl's dialogs. */
-  #idle { display: flex; flex-direction: column; height: 100%; padding: 16px 20px 20px; box-sizing: border-box; }
+  .prompt { display: flex; flex-direction: column; height: 100%; padding: 16px 20px 20px; box-sizing: border-box; }
+  body.entering > div { animation: enter 0.18s cubic-bezier(0.2, 0.8, 0.2, 1); }
+  @keyframes enter { from { opacity: 0; transform: translateY(-6px) scale(0.985); } }
+  .item { transition: background 0.1s; }
+  .button { transition: background 0.15s, transform 0.12s; }
+  .button:active { transform: scale(0.97); }
   .head { display: flex; align-items: center; justify-content: space-between; height: 30px; margin-bottom: 12px; }
   .head h2 { margin: 0; font-size: 16px; font-weight: 600; line-height: 1.3; }
   .close {
@@ -53,7 +58,7 @@
   }
   .close:hover { background: var(--bg-hover); }
   .close svg { width: 12px; height: 12px; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
-  #idle p { margin: 0 0 10px; color: var(--muted); }
+  .prompt p { margin: 0 0 10px; color: var(--muted); }
   .entry { display: flex; align-items: center; gap: 12px; min-width: 0; }
   .entry .description { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .actions { margin-top: auto; display: flex; flex-direction: column; gap: 8px; }
@@ -80,7 +85,7 @@
   <div id="message" hidden></div>
 </div>
 
-<div id="idle" hidden>
+<div id="idle" class="prompt" hidden>
   <div class="head">
     <h2>Idle time detected</h2>
     <button class="close" id="idleClose" title="Keep idle time">
@@ -98,6 +103,24 @@
   </div>
 </div>
 
+<div id="remind" class="prompt" hidden>
+  <div class="head">
+    <h2>The timer is not running</h2>
+    <button class="close" id="remindClose" title="Close">
+      <svg viewBox="0 0 12 12"><path d="M1.5 1.5l9 9M10.5 1.5l-9 9"/></svg>
+    </button>
+  </div>
+  <p id="remindText"></p>
+  <div class="entry" id="remindEntry"></div>
+  <div class="actions">
+    <button class="button primary" id="remindStart"></button>
+    <div class="pair">
+      <button class="button secondary" id="remindLater">Remind me in an hour</button>
+      <button class="button secondary" id="remindTomorrow">Not today</button>
+    </div>
+  </div>
+</div>
+
 <script>
 /*SHARED_JS*/
   const ICON_CONTINUE = '<svg viewBox="0 0 12 12"><path d="M2.5 1.3v9.4L10.5 6z"/></svg>';
@@ -111,6 +134,7 @@
   let selected = -1;    // index into rows, or -1 when Enter starts what is typed
   let project;          // the project new entries go to: undefined = the default one, null = none
   let idle = null;      // { since, id } while the idle prompt is shown
+  let reminding = null; // { minutes } while the reminder to track is shown
 
   const activeProject = () => (project === undefined ? state.defaultProject : project);
   // The task an amount of time goes to when nothing else is typed: the running one, else the latest.
@@ -318,6 +342,7 @@
 
   function close() {
     idle = null;
+    reminding = null;
     post({ cmd: 'close' });
   }
 
@@ -353,7 +378,7 @@
   $('input').addEventListener('input', () => { $('message').hidden = true; refresh(); });
   $('start').addEventListener('click', () => { if (state.auth) startTyped(); else activate({ kind: 'login' }); });
   window.addEventListener('keydown', (event) => {
-    if (idle) {
+    if (idle || reminding) {
       if (event.key === 'Escape') close();
       return;
     }
@@ -377,7 +402,7 @@
   });
   window.addEventListener('contextmenu', (event) => event.preventDefault());
   // Clicking another window dismisses quick entry; the idle prompt waits for an answer.
-  window.addEventListener('blur', () => { if (!idle) post({ cmd: 'blur' }); });
+  window.addEventListener('blur', () => { if (!idle && !reminding) post({ cmd: 'blur' }); });
 
   // Idle prompt
   function renderIdle() {
@@ -401,9 +426,38 @@
   $('idleKeep').addEventListener('click', close);
   $('idleClose').addEventListener('click', close);
 
+  // Reminder to track
+  function renderRemind() {
+    const last = state.recent[0];
+    $('remindText').textContent = `You have been at the computer for ${Math.max(1, reminding.minutes)} min with no timer running.`;
+    const entry = $('remindEntry');
+    entry.textContent = '';
+    if (last) {
+      entry.append(descriptionElement(last.description));
+      if (last.project_name) entry.append(Toggl.projectElement(last.project_name, last.project_color, false));
+    }
+    $('remindStart').textContent = last ? `Continue ${last.description || 'the last entry'}` : 'Choose what to track';
+  }
+  $('remindStart').addEventListener('click', () => {
+    if (state.recent[0]) bridge({ op: 'start', entry: state.recent[0] }); else post({ cmd: 'today' });
+    close();
+  });
+  $('remindLater').addEventListener('click', () => post({ cmd: 'snooze', minutes: 60 }));
+  $('remindTomorrow').addEventListener('click', () => {
+    const now = new Date();
+    const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).getTime();
+    post({ cmd: 'snooze', minutes: Math.ceil((midnight - now.getTime()) / 60000) });
+  });
+  $('remindClose').addEventListener('click', close);
+
   function show(view) {
     $('quick').hidden = view !== 'quick';
     $('idle').hidden = view !== 'idle';
+    $('remind').hidden = view !== 'remind';
+    // A short entrance each time the panel comes up.
+    document.body.classList.remove('entering');
+    void document.body.offsetWidth;
+    document.body.classList.add('entering');
   }
 
   window.__ui = {
@@ -416,6 +470,7 @@
       if (next.theme) Toggl.applyTheme(next.theme);
       state = { ...state, ...next };
       if (idle) return renderIdle();
+      if (reminding) return renderRemind();
       // New data must not move the selection under the user's hands.
       const kept = rows[selected];
       buildRows();
@@ -423,8 +478,15 @@
       selected = again !== -1 ? again : defaultSelection();
       render();
     },
+    remind(info) {
+      idle = null;
+      reminding = info;
+      show('remind');
+      renderRemind();
+    },
     open() {
       idle = null;
+      reminding = null;
       project = undefined;
       $('input').value = '';
       $('message').hidden = true;
@@ -433,6 +495,7 @@
       $('input').focus();
     },
     idle(info) {
+      reminding = null;
       idle = info;
       show('idle');
       renderIdle();

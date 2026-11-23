@@ -15,6 +15,12 @@
   --stop-hover: #C86C60;    /* orange-hover */
   --on-accent: #121212;     /* ui_000-regular */
   --error: #CA564E;         /* error-regular */
+  --success: #0F985D;       /* success-regular */
+  --nav-bg: #0D0D0D;        /* sidenav_bg-regular */
+  --nav-fg: #A4A4A4;        /* sidenav_fg-regular */
+  --nav-on-bg: #472443;     /* sidenav_selected_bg-regular */
+  --nav-on-fg: #F7D0F0;     /* sidenav_selected_fg-regular */
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
 html, body { height: 100%; margin: 0; overflow: hidden; }
@@ -31,7 +37,14 @@ button { font: inherit; color: inherit; }
   flex: none; width: 42px; height: 42px; padding: 0; border: 0; border-radius: 50%;
   display: grid; place-items: center; background: transparent; cursor: pointer;
 }
-.timer-button svg { display: block; width: 36px; height: 36px; }
+.timer-button svg { display: block; width: 36px; height: 36px; transition: transform 0.18s var(--ease); }
+.timer-button:hover svg { transform: scale(1.06); }
+.timer-button:active svg { transform: scale(0.92); }
+.timer-button .disc { transition: fill 0.15s; }
+/* Motion is decoration here: none of it when the system asks for less. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.001s !important; transition-duration: 0.001s !important; }
+}
 .timer-button .disc { fill: var(--accent); }
 .timer-button:hover .disc { fill: var(--accent-hover); }
 .timer-button.stop .disc { fill: var(--stop); }
