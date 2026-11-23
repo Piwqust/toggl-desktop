@@ -126,6 +126,7 @@
         errorTimer = setTimeout(() => { error = null; render(); }, 8000);
       } else {
         if (next.theme) { Toggl.applyTheme(next.theme); shown = ''; }
+        if (next.timeFormat) Toggl.setTimeFormat(next.timeFormat);
         state = { ...state, ...next };
       }
       render();

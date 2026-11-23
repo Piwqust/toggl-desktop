@@ -468,6 +468,7 @@
         return;
       }
       if (next.theme) Toggl.applyTheme(next.theme);
+      if (next.timeFormat) Toggl.setTimeFormat(next.timeFormat);
       state = { ...state, ...next };
       if (idle) return renderIdle();
       if (reminding) return renderRemind();

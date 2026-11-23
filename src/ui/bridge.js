@@ -18,6 +18,7 @@
   let me = null;
   let projectsById = new Map();
   let dailyGoalSeconds = null; // the user's daily goal in Toggl, when there is one
+  let timeFormat = null;       // the user's time-of-day format in Toggl: 'h:mm A' or 'H:mm'
   let entries = [];
   let current = null; // the running entry exactly as the API returned it
   let slowDataAt = 0;
@@ -51,6 +52,11 @@
       dailyGoalSeconds = daily ? daily.target_seconds : null;
     } catch (_) {
       dailyGoalSeconds = null;
+    }
+    try {
+      timeFormat = (await api('GET', '/me/preferences')).timeofday_format || null;
+    } catch (_) {
+      timeFormat = null;
     }
   }
 
@@ -120,6 +126,7 @@
       todayEntries,
       pastEntries,
       goal: dailyGoalSeconds,
+      timeFormat,
       weekStart: me && Number.isInteger(me.beginning_of_week) ? me.beginning_of_week : 1, // 0 = Sunday
       defaultProject: latestWithProject ? projectView(projectsById.get(latestWithProject.project_id)) : null,
       recent,
@@ -140,6 +147,7 @@
       name: project.name,
       color: project.color || '',
       client_name: project.client_name || '',
+      billable: !!project.billable,
     };
   }
 
@@ -240,6 +248,12 @@
       const start = Number.isFinite(command.start) ? command.start : Date.parse(entry.start);
       const changes = { start: new Date(start).toISOString() };
       if (typeof command.description === 'string') changes.description = command.description;
+      // `project_id` given (a number, or null for none) moves the entry; left out, it stays.
+      if (command.project_id !== undefined) {
+        const project = projectsById.get(command.project_id);
+        changes.project_id = project ? project.id : null;
+      }
+      if (typeof command.billable === 'boolean') changes.billable = command.billable;
       if (entry.stop) {
         const end = Number.isFinite(command.stop) ? command.stop : Date.parse(entry.stop);
         if (!(end > start)) throw new Error('The end must be later than the start');

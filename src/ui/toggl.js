@@ -66,11 +66,12 @@ const Toggl = (() => {
     const lighter = Math.min(0.9, Math.max(lightness + 0.15, 0.62));
     return `hsl(${Math.round(hue * 60 + 360) % 360} ${(saturation * 100).toFixed(1)}% ${(lighter * 100).toFixed(1)}%)`;
   }
-  // The tinted box behind a project in the timer bar: its colour at 20% over the background.
-  function projectTint(hex) {
+  // A project's colour mixed into the background: 20% for the box in the timer bar,
+  // 8% for a block in the calendar.
+  function projectTint(hex, share = 0.2) {
     const rgb = parseHex(hex);
-    if (!rgb) return 'var(--bg-hover)';
-    return `rgb(${rgb.map((channel, i) => Math.round(channel * 0.2 + background[i] * 0.8)).join(' ')})`;
+    if (!rgb) return share < 0.2 ? 'var(--bg)' : 'var(--bg-hover)';
+    return `rgb(${rgb.map((channel, i) => Math.round(channel * share + background[i] * (1 - share))).join(' ')})`;
   }
 
   // Builds the "dot + name" element for anything with a project name and colour.
@@ -101,11 +102,30 @@ const Toggl = (() => {
     const minutes = Math.max(0, Math.floor(seconds / 60));
     return `${Math.floor(minutes / 60)}:${pad(minutes % 60)}`;
   };
-  // 09:58, the time of day of a moment.
+  // The user's time-of-day format in Toggl: 'h:mm A' (9:58 AM) or 'H:mm' (9:58).
+  let timeFormat = 'H:mm';
+  const setTimeFormat = (format) => { if (format) timeFormat = format; };
+  const twelveHour = () => /A$/i.test(timeFormat);
+  // 9:58 AM or 09:58: the time of day of a moment, the way the user has Toggl show it.
   const timeOfDay = (ms) => {
     const date = new Date(ms);
-    return `${pad(date.getHours())}:${pad(date.getMinutes())}`;
+    if (!twelveHour()) return `${pad(date.getHours())}:${pad(date.getMinutes())}`;
+    return `${date.getHours() % 12 || 12}:${pad(date.getMinutes())} ${date.getHours() < 12 ? 'AM' : 'PM'}`;
   };
+  // The label of a full hour on a time axis: 9:00 AM or 9:00.
+  const hourLabel = (hour) => (twelveHour() ? `${hour % 12 || 12}:00 ${hour % 24 < 12 ? 'AM' : 'PM'}` : `${hour}:00`);
+  // '9:58', '0958', '9.58', '9:58 pm' or '2pm' as minutes of the day, or null.
+  function parseTime(text) {
+    const match = text.trim().toLowerCase().match(/^(\d{1,2})(?:[:.]?(\d{2}))?\s*(am|pm|a|p)?$/);
+    if (!match) return null;
+    let hours = +match[1];
+    const minutes = +(match[2] || 0);
+    if (match[3]) {
+      if (hours < 1 || hours > 12) return null;
+      hours = (hours % 12) + (match[3][0] === 'p' ? 12 : 0);
+    }
+    return hours > 24 || minutes > 59 || hours * 60 + minutes > 24 * 60 ? null : hours * 60 + minutes;
+  }
   /** The daily target used until Toggl reports the user's own goal: 7.5 hours. */
   const DEFAULT_GOAL_SECONDS = 27000;
 
@@ -190,6 +210,6 @@ const Toggl = (() => {
 
   return {
     ICON_PLAY, ICON_STOP, DEFAULT_GOAL_SECONDS, applyTheme, projectColor, projectTint, projectElement,
-    clock, hoursMinutes, timeOfDay, pad, parseEntry, placeBlock, goalOf, celebrate, post,
+    clock, hoursMinutes, timeOfDay, hourLabel, setTimeFormat, parseTime, pad, parseEntry, placeBlock, goalOf, celebrate, post,
   };
 })();
