@@ -85,3 +85,13 @@ input:focus-visible { outline-offset: 0; }
 .project .dot { flex: none; width: 8px; height: 8px; border-radius: 99px; }
 .project .name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .project.chip { flex: none; max-width: 240px; height: 30px; padding: 0 15px; border-radius: 8px; box-sizing: border-box; }
+.live-dot {
+  flex: none; width: 7px; height: 7px; border-radius: 99px; background: var(--accent);
+  box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 55%, transparent);
+  animation: livePulse 2s ease-out infinite;
+}
+@keyframes livePulse {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 55%, transparent); }
+  70% { box-shadow: 0 0 0 6px transparent; }
+  100% { box-shadow: 0 0 0 0 transparent; }
+}

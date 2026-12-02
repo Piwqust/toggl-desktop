@@ -1,0 +1,84 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    name: Build & Publish Windows Release
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: tests/ui/package-lock.json
+
+      - name: Run Rust tests
+        run: cargo test --locked
+
+      - name: Install UI test dependencies & Chromium
+        working-directory: tests/ui
+        run: |
+          npm ci
+          npx playwright install chromium
+
+      - name: Run UI & Sync tests
+        run: node --test --test-concurrency=1 tests/ui/sync.test.mjs tests/ui/ui.test.mjs
+
+      - name: Build release binary
+        run: cargo build --release --locked
+
+      - name: Run E2E smoke test on release binary
+        env:
+          TOGGL_EXE: target/release/toggl-desktop.exe
+        run: node --test tests/ui/app.test.mjs
+
+      - name: Package Windows artifacts & checksums
+        shell: pwsh
+        run: |
+          $tag = "${{ github.ref_name }}"
+          New-Item -ItemType Directory -Force -Path dist/pkg | Out-Null
+          $exeName = "toggl-desktop-$tag-windows-x64.exe"
+          $zipName = "toggl-desktop-$tag-windows-x64.zip"
+          Copy-Item target/release/toggl-desktop.exe "dist/$exeName"
+          Copy-Item target/release/toggl-desktop.exe "dist/pkg/toggl-desktop.exe"
+          Copy-Item README.md "dist/pkg/README.md"
+          Copy-Item LICENSE "dist/pkg/LICENSE"
+          Compress-Archive -Path dist/pkg/* -DestinationPath "dist/$zipName" -Force
+          Push-Location dist
+          Get-FileHash $exeName, $zipName -Algorithm SHA256 |
+            ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" } |
+            Set-Content SHA256SUMS.txt -Encoding ASCII
+          Pop-Location
+
+      - name: Upload GitHub Release assets
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $files = @(
+            "dist/toggl-desktop-$tag-windows-x64.exe",
+            "dist/toggl-desktop-$tag-windows-x64.zip",
+            "dist/SHA256SUMS.txt"
+          )
+          $exists = $false
+          gh release view $tag 2>$null | Out-Null
+          if ($LASTEXITCODE -eq 0) { $exists = $true }
+          if ($exists) {
+            gh release upload $tag @files --clobber
+          } else {
+            gh release create $tag @files --title "Toggl Desktop $tag" --generate-notes
+          }

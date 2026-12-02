@@ -50,13 +50,13 @@
   #syntaxHint b { color: var(--label); font-weight: 600; }
 
   /* Idle prompt: one of Toggl's dialogs. */
-  .prompt { display: flex; flex-direction: column; height: 100%; padding: 16px 20px 20px; box-sizing: border-box; }
+  .prompt { display: flex; flex-direction: column; height: 100%; padding: 14px 18px 16px; box-sizing: border-box; }
   body.entering > div { animation: enter 0.18s cubic-bezier(0.2, 0.8, 0.2, 1); }
   @keyframes enter { from { opacity: 0; transform: translateY(-6px) scale(0.985); } }
   .item { transition: background 0.1s; }
   .button { transition: background 0.15s, transform 0.12s; }
   .button:active { transform: scale(0.97); }
-  .head { display: flex; align-items: center; justify-content: space-between; height: 30px; margin-bottom: 12px; }
+  .head { display: flex; align-items: center; justify-content: space-between; height: 28px; margin-bottom: 8px; }
   .head h2 { margin: 0; font-size: 16px; font-weight: 600; line-height: 1.3; }
   .close {
     width: 30px; height: 30px; margin-right: -8px; padding: 0; border: 0; border-radius: 8px;
@@ -64,8 +64,9 @@
   }
   .close:hover { background: var(--bg-hover); }
   .close svg { width: 12px; height: 12px; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
-  .prompt p { margin: 0 0 10px; color: var(--muted); }
-  .entry { display: flex; align-items: center; gap: 12px; min-width: 0; }
+  .prompt p { margin: 0 0 8px; color: var(--muted); }
+  .away-badge { display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; margin-bottom: 8px; padding: 3px 10px; border-radius: 99px; background: color-mix(in srgb, var(--accent) 14%, var(--bg)); color: var(--accent); font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .entry { display: flex; align-items: center; gap: 12px; min-width: 0; padding: 9px 12px; border-radius: 10px; background: color-mix(in srgb, var(--fg) 4%, var(--bg)); border: 1px solid var(--stroke); }
   .entry .description { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .actions { margin-top: auto; display: flex; flex-direction: column; gap: 8px; }
   .actions .pair { display: flex; gap: 8px; }
@@ -117,6 +118,7 @@
     </button>
   </div>
   <p id="idleText"></p>
+  <span class="away-badge" id="idleBadge" hidden></span>
   <div class="entry" id="idleEntry"></div>
   <div class="actions">
     <button class="button primary" id="idleResume">Discard idle time and continue</button>
@@ -135,6 +137,7 @@
     </button>
   </div>
   <p id="remindText"></p>
+  <span class="away-badge" id="remindBadge" hidden></span>
   <div class="entry" id="remindEntry"></div>
   <div class="actions">
     <button class="button primary" id="remindStart"></button>
@@ -490,6 +493,9 @@
     const day = idle.since < new Date().setHours(0, 0, 0, 0) ? 'yesterday ' : '';
     $('idleText').textContent =
       `You have been away since ${day}${Toggl.timeOfDay(idle.since)} (${away}), and the timer kept running.`;
+    const badge = $('idleBadge');
+    badge.textContent = `${day}${Toggl.timeOfDay(idle.since)} – ${Toggl.timeOfDay(Date.now())} · ${away}`;
+    badge.hidden = false;
     const entry = $('idleEntry');
     entry.textContent = '';
     if (state.current) {
@@ -497,6 +503,9 @@
       if (state.current.project_name) {
         entry.append(Toggl.projectElement(state.current.project_name, state.current.project_color, false));
       }
+      entry.hidden = false;
+    } else {
+      entry.hidden = true;
     }
   }
   // Every way out of the idle prompt answers it; until then the shell keeps asking.
@@ -515,11 +524,17 @@
     $('remindText').textContent = paused
       ? `You paused at ${Toggl.timeOfDay(paused.at)} and have been back at the computer for ${Math.max(1, reminding.minutes)} min.`
       : `You have been at the computer for ${Math.max(1, reminding.minutes)} min with no timer running.`;
+    const badge = $('remindBadge');
+    badge.textContent = paused ? `Paused at ${Toggl.timeOfDay(paused.at)}` : `Untracked for ${Math.max(1, reminding.minutes)} min`;
+    badge.hidden = false;
     const entry = $('remindEntry');
     entry.textContent = '';
     if (task) {
       entry.append(descriptionElement(task.description));
       if (task.project_name) entry.append(Toggl.projectElement(task.project_name, task.project_color, false));
+      entry.hidden = false;
+    } else {
+      entry.hidden = true;
     }
     $('remindStart').textContent = paused ? 'Resume' : task ? `Continue ${task.description || 'the last entry'}` : 'Choose what to track';
   }

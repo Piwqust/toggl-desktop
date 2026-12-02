@@ -1,0 +1,55 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  rust-and-ui:
+    name: Build & Test (Windows)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo registry & target
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('Cargo.lock', 'Cargo.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: tests/ui/package-lock.json
+
+      - name: Run Rust unit tests
+        run: cargo test --locked
+
+      - name: Install UI test dependencies & Chromium
+        working-directory: tests/ui
+        run: |
+          npm ci
+          npx playwright install chromium
+
+      - name: Run Sync & UI tests
+        run: node --test --test-concurrency=1 tests/ui/sync.test.mjs tests/ui/ui.test.mjs
+
+      - name: Build debug binary for E2E test
+        run: cargo build --locked
+
+      - name: Run E2E binary smoke test
+        env:
+          TOGGL_EXE: target/debug/toggl-desktop.exe
+        run: node --test tests/ui/app.test.mjs

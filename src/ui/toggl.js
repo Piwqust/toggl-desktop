@@ -11,6 +11,8 @@ const Toggl = (() => {
   // The timer button artwork of the web app.
   const ICON_PLAY = '<svg viewBox="0 0 36 36"><rect class="disc" width="36" height="36" rx="18"/><path class="mark" d="M13 11.994c0-1.101.773-1.553 1.745-.997l10.51 6.005c.964.55.972 1.439 0 1.994l-10.51 6.007c-.964.55-1.745.102-1.745-.997V11.994z"/></svg>';
   const ICON_STOP = '<svg viewBox="0 0 36 36"><rect class="disc" width="36" height="36" rx="18"/><rect class="mark" width="14" height="14" x="11" y="11" rx="1.5"/></svg>';
+  // Two bars, for the round pause button beside the timer button.
+  const ICON_PAUSE = '<svg viewBox="0 0 12 14"><rect x="1" y="1" width="3.6" height="12" rx="1"/><rect x="7.4" y="1" width="3.6" height="12" rx="1"/></svg>';
 
   let dark = true;
   let background = [27, 27, 27];
@@ -74,6 +76,17 @@ const Toggl = (() => {
     return `rgb(${rgb.map((channel, i) => Math.round(channel * share + background[i] * (1 - share))).join(' ')})`;
   }
 
+  // Tints a panel with the project being worked on: --work-tint (a wash of the project's colour,
+  // strong at the start and fading out) and --work-line (the project's colour itself). `entry` null
+  // or without a project takes the tint away; CSS fades it in and out.
+  function tintWith(element, entry) {
+    const color = entry && entry.project_color && parseHex(entry.project_color) ? entry.project_color : null;
+    element.classList.toggle('tinted', !!color);
+    if (!color) return;
+    element.style.setProperty('--work-tint', `linear-gradient(90deg, ${projectTint(color, 0.2)}, ${projectTint(color, 0.07)} 55%, ${projectTint(color, 0)})`);
+    element.style.setProperty('--work-line', projectColor(color));
+  }
+
   // Builds the "dot + name" element for anything with a project name and colour.
   function projectElement(name, color, chip) {
     const element = document.createElement('span');
@@ -129,18 +142,44 @@ const Toggl = (() => {
   /** The daily target used until Toggl reports the user's own goal: 7.5 hours. */
   const DEFAULT_GOAL_SECONDS = 27000;
 
-  // Reads what was typed as a task plus, optionally, time to add without the timer:
-  // "469" -> just the task; "469 40m", "469 1:30", "469 1.5h" -> an amount; "469 14:00-15:30" -> a range.
-  // Returns { description, seconds, range: { from, to } in minutes of the day | null }.
+  // Wall-clock time on a day. Counting minutes from midnight in milliseconds is an hour off on the
+  // two days a year the clocks change, so both directions go through the calendar.
+  function atMinutes(dayStart, minutes) {
+    const day = new Date(dayStart);
+    return new Date(day.getFullYear(), day.getMonth(), day.getDate(), 0, Math.round(minutes)).getTime();
+  }
+  /** Minutes on the clock from the midnight that starts `dayStart` to `ms` (more than 1440 the next day). */
+  const minutesInto = (dayStart, ms) =>
+    (ms - dayStart) / 60000 + new Date(dayStart).getTimezoneOffset() - new Date(ms).getTimezoneOffset();
+
+  /** The longest an end earlier than its start is read as running over midnight. */
+  const OVERNIGHT_LIMIT = 16 * 60;
+
+  // Reads what was typed as a task plus, optionally, a time:
+  // "469" -> just the task; "469 40m", "469 1:30", "469 1.5h" -> an amount to add;
+  // "469 14:00-15:30" -> a range to add; "469 14:00-" -> a timer that has been running since 14:00;
+  // "469 -15m" -> one that started 15 minutes ago.
+  // Returns { description, seconds, range: { from, to } | null, since: minutes of the day | null,
+  // ago: seconds }.
+  const CLOCK = String.raw`\d{1,2}[:.]\d{2}(?:\s*(?:am|pm))?`;
   function parseEntry(text) {
     const value = text.trim();
-    const range = value.match(/(?:^|\s)(\d{1,2})[:.](\d{2})\s*[-–—]\s*(\d{1,2})[:.](\d{2})$/);
+    const result = (match, more) => ({ description: value.slice(0, match.index).trim(), seconds: 0, range: null, since: null, ago: 0, ...more });
+    const range = value.match(new RegExp(String.raw`(?:^|\s)(${CLOCK})\s*[-–—]\s*(${CLOCK})$`, 'i'));
     if (range) {
-      const from = +range[1] * 60 + +range[2];
-      const to = +range[3] * 60 + +range[4];
-      if (+range[2] < 60 && +range[4] < 60 && to <= 24 * 60 && to > from) {
-        return { description: value.slice(0, range.index).trim(), seconds: (to - from) * 60, range: { from, to } };
+      const from = parseTime(range[1]), to = parseTime(range[2]);
+      if (from !== null && to !== null && to !== from) {
+        // An end earlier than the start means the next day, up to a long night's work.
+        const end = to > from ? to : to + 24 * 60;
+        if (to > from || end - from <= OVERNIGHT_LIMIT) return result(range, { seconds: (end - from) * 60, range: { from, to: end } });
       }
+    }
+    const since = value.match(new RegExp(String.raw`(?:^|\s)(${CLOCK})\s*[-–—]$`, 'i'));
+    if (since && parseTime(since[1]) !== null) return result(since, { since: parseTime(since[1]) });
+    const ago = value.match(/(?:^|\s)[-–—](\d{1,3})\s*(m|min|м|мин|h|ч)$/i);
+    if (ago) {
+      const seconds = +ago[1] * (/^(h|ч)$/i.test(ago[2]) ? 3600 : 60);
+      if (seconds >= 60 && seconds <= 24 * 3600) return result(ago, { ago: seconds });
     }
     const amounts = [
       [/(?:^|\s)(\d{1,2}):(\d{2})$/, (m) => +m[1] * 3600 + +m[2] * 60],
@@ -152,25 +191,37 @@ const Toggl = (() => {
       const match = value.match(pattern);
       if (!match) continue;
       const seconds = Math.round(toSeconds(match));
-      if (seconds >= 60 && seconds <= 24 * 3600) {
-        return { description: value.slice(0, match.index).trim(), seconds, range: null };
-      }
+      if (seconds >= 60 && seconds <= 24 * 3600) return result(match, { seconds });
     }
-    return { description: value, seconds: 0, range: null };
+    return { description: value, seconds: 0, range: null, since: null, ago: 0 };
   }
 
-  // Where an added block goes on a day's timeline (its start, ms). A range goes exactly where it
-  // says. An amount typed for today ends now, or where the running timer started, and moves
-  // earlier past any entries in its way, so blocks added one after another line up without
+  /** When a timer typed with "14:00-" or "-15m" started; null for a plain start. */
+  function startedAt(parsed, now) {
+    if (parsed.ago) return now - parsed.ago * 1000;
+    if (parsed.since === null) return null;
+    const today = new Date(now).setHours(0, 0, 0, 0);
+    const at = atMinutes(today, parsed.since);
+    // A time still to come today was meant for last night.
+    return at <= now ? at : atMinutes(today, parsed.since - 24 * 60);
+  }
+
+  // Where an added block goes on a day's timeline: { start (ms), seconds }. A range goes exactly
+  // where it says. An amount typed for today ends now, or where the running timer started, and
+  // moves earlier past any entries in its way, so blocks added one after another line up without
   // overlapping. On an earlier day it follows that day's last entry (9:00 on an empty day).
   function placeBlock(parsed, entries, current, now, dayStart) {
     const today = new Date(now).setHours(0, 0, 0, 0);
     const day = dayStart === undefined ? today : dayStart;
-    if (parsed.range) return day + parsed.range.from * 60000;
-    const length = parsed.seconds * 1000;
+    if (parsed.range) {
+      const start = atMinutes(day, parsed.range.from);
+      return { start, seconds: (atMinutes(day, parsed.range.to) - start) / 1000 };
+    }
+    const { seconds } = parsed;
+    const length = seconds * 1000;
     if (day !== today) {
       const lastEnd = Math.max(0, ...entries.map((entry) => entry.stop || 0));
-      return Math.min(lastEnd || day + 9 * 3600000, day + 24 * 3600000 - length);
+      return { start: Math.max(day, Math.min(lastEnd || atMinutes(day, 9 * 60), atMinutes(day, 24 * 60) - length)), seconds };
     }
     const limit = Math.floor((current ? Math.min(current.start, now) : now) / 60000) * 60000;
     let end = limit;
@@ -179,8 +230,67 @@ const Toggl = (() => {
       if (entry.start < end && entry.stop > end - length) end = entry.start;
     }
     // No free room left today: next to the limit, overlapping, rather than on yesterday.
-    return end - length >= day ? end - length : Math.max(day, limit - length);
+    return { start: end - length >= day ? end - length : Math.max(day, limit - length), seconds };
   }
+  // The entry being worked on now: the running timer, or an entry made ahead of time whose time
+  // has come (it has started and ends later than now), as a meeting put in the calendar. Such an
+  // entry keeps its `stop`, which tells the two apart.
+  // While paused, only work that began after the pause counts (the timer being stopped by the
+  // pause may still be reported for a moment).
+  function activeEntry(state, now = Date.now()) {
+    if (!state.auth) return null;
+    const paused = pausedOf(state);
+    const after = paused ? paused.at : -Infinity;
+    if (state.current && state.current.start > after) return state.current;
+    return (state.todayEntries || []).find((entry) => entry.stop && entry.start <= now && entry.stop > now && entry.start > after) || null;
+  }
+
+  // A pause: Toggl has none, so pausing stops the entry and remembers its task, and resuming starts
+  // the same task again; the break stays untracked. Kept by the shell in prefs.json, shared by all
+  // the panels: { entry, at }. A pause from an earlier day, or one a newer timer has replaced, is over.
+  function pausedOf(state) {
+    const paused = state.prefs && state.prefs.paused;
+    if (!state.auth || !paused || !paused.entry || !(paused.at >= new Date().setHours(0, 0, 0, 0))) return null;
+    if (state.current && state.current.start > paused.at) return null;
+    return paused;
+  }
+  const taskOf = (entry) => ({
+    description: entry.description || '', project_id: entry.project_id || null, project_name: entry.project_name || '',
+    project_color: entry.project_color || '', workspace_id: entry.workspace_id, task_id: entry.task_id || null,
+    billable: !!entry.billable, tags: entry.tags || [],
+  });
+  // Pauses the work going on: a running timer stops, a planned entry ends now.
+  function pause(state) {
+    const active = activeEntry(state);
+    if (!active) return;
+    if (active.stop) post({ cmd: 'bridge', payload: { op: 'endNow', id: active.id } });
+    else post({ cmd: 'bridge', payload: { op: 'stop' } });
+    post({ cmd: 'prefs', values: { paused: { entry: taskOf(active), at: Date.now() } } });
+  }
+  function resume(state) {
+    const paused = pausedOf(state);
+    if (!paused) return;
+    post({ cmd: 'bridge', payload: { op: 'start', entry: paused.entry } });
+    post({ cmd: 'prefs', values: { paused: null } });
+  }
+  const forgetPause = () => post({ cmd: 'prefs', values: { paused: null } });
+  // How syncing stands, in words, for every window: null while all is well.
+  // `connected` is false until the bridge has reported anything about the account.
+  function syncStatus(state, connected = true) {
+    const sync = state.sync || {};
+    const waiting = sync.pending ? `${sync.pending} ${sync.pending === 1 ? 'change' : 'changes'} saved on this computer` : '';
+    const again = sync.retryAt > Date.now() + 15000 ? ` Trying again at ${timeOfDay(sync.retryAt)}.` : '';
+    const shown = sync.lastSync ? ` Last synced at ${timeOfDay(sync.lastSync)}.` : '';
+    const text = waiting ? `${waiting}, to be sent when Toggl answers.${again}` : `${shown}${again}`;
+    const trouble = (short, title) => ({ tone: 'warn', short, title, text: text.trim() });
+    if (sync.problem === 'offline') return trouble('Offline', connected ? 'Offline.' : 'Cannot reach Toggl.');
+    if (sync.problem === 'server') return trouble('Toggl is down', 'Toggl is having trouble.');
+    if (sync.problem === 'quota') return trouble('Request limit', 'Toggl’s hourly request limit is used up.');
+    if (sync.problem === 'ratelimit') return trouble('Slowing down', 'Toggl asked to slow down.');
+    if (!connected) return { tone: 'quiet', short: 'Connecting…', title: 'Connecting to Toggl…', text: '' };
+    return null;
+  }
+
   // The daily target: the user's own setting, else their goal in Toggl, else the default.
   const goalOf = (state) =>
     (state.settings && state.settings.goal_seconds) || state.goal || DEFAULT_GOAL_SECONDS;
@@ -209,7 +319,8 @@ const Toggl = (() => {
   const post = (message) => window.ipc.postMessage(JSON.stringify(message));
 
   return {
-    ICON_PLAY, ICON_STOP, DEFAULT_GOAL_SECONDS, applyTheme, projectColor, projectTint, projectElement,
-    clock, hoursMinutes, timeOfDay, hourLabel, setTimeFormat, parseTime, pad, parseEntry, placeBlock, goalOf, celebrate, post,
+    ICON_PLAY, ICON_STOP, ICON_PAUSE, DEFAULT_GOAL_SECONDS, pausedOf, pause, resume, forgetPause, tintWith, applyTheme, projectColor, projectTint, projectElement,
+    clock, hoursMinutes, timeOfDay, hourLabel, setTimeFormat, parseTime, pad, parseEntry, placeBlock, startedAt,
+    atMinutes, minutesInto, syncStatus, OVERNIGHT_LIMIT, goalOf, activeEntry, taskOf, celebrate, post,
   };
 })();

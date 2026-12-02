@@ -67,7 +67,9 @@
   #duration.editable:hover { background: var(--bg-hover); }
   #go { margin-left: 8px; }
 
-  .page { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .page { flex: 1; min-height: 0; display: flex; flex-direction: column; animation: pageIn 0.14s var(--ease); }
+  @keyframes pageIn { from { opacity: 0.72; transform: translateY(3px); } }
+  .timerbar .live-dot { margin-left: 16px; margin-right: -10px; }
 
   /* What needs saying about syncing, or about a timer that looks forgotten */
   .banner { flex: none; display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 5px 14px 5px 20px; box-sizing: border-box; font-size: 12px; background: color-mix(in srgb, var(--warn) 14%, var(--bg)); box-shadow: 0 1px 0 var(--stroke); }
@@ -268,7 +270,13 @@
   .wfoot b { font-weight: 600; font-variant-numeric: tabular-nums; }
 
   /* Calendar, Timesheet, History: period, totals and the line of projects */
-  .subhead { flex: none; display: flex; align-items: center; gap: 10px; height: 36px; padding: 16px 20px 0; }
+  .subhead { flex: none; display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 16px 20px 0; flex-wrap: wrap; }
+  .subhead-tools { display: flex; align-items: center; gap: 6px; margin-left: auto; }
+  .hist-filter { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 9px; border: 1px solid var(--stroke-2); border-radius: 8px; background: var(--bg-2); }
+  .hist-filter svg { width: 12px; height: 12px; color: var(--faint); flex: none; }
+  .hist-filter input { width: 150px; border: 0; outline: 0; background: transparent; color: var(--fg); font: inherit; font-size: 12px; }
+  .hist-filter input::placeholder { color: var(--faint); }
+  .hist-filter .bill { width: 22px; height: 22px; border-radius: 6px; }
   .period { display: flex; height: 36px; }
   .period button { height: 36px; border: 1px solid var(--edge); background: var(--bg); color: var(--faint); cursor: pointer; box-sizing: border-box; }
   .period button:hover:not(:disabled) { color: var(--fg); }
@@ -283,21 +291,32 @@
   .total { display: flex; align-items: baseline; padding: 0 8px; color: var(--faint); }
   .total b { margin-left: 10px; color: var(--label); font-size: 14px; font-weight: 600; letter-spacing: 0.1px; font-variant-numeric: tabular-nums; }
   .summary { flex: none; display: flex; gap: 3px; height: 28px; padding: 18px 20px 12px; box-shadow: 0 1px 0 var(--stroke); }
-  .summary div { min-width: 3px; display: flex; flex-direction: column; justify-content: space-between; overflow: hidden; }
+  .summary div { min-width: 3px; display: flex; flex-direction: column; justify-content: space-between; overflow: hidden; cursor: pointer; transition: opacity 0.15s; }
+  .summary.empty div { cursor: default; }
+  .summary div.dim { opacity: 0.35; }
+  .summary div.active span { text-decoration: underline; text-underline-offset: 3px; }
   .summary div span { overflow: hidden; text-overflow: ellipsis; }
   .summary div i { display: block; height: 3px; border-radius: 2px; }
   .summary.empty i { background: var(--stroke); }
   .views { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; }
   .view { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 
+  /* Signed-out hero & empty day actions */
+  .signin-hero { margin: 28px auto; max-width: 420px; padding: 28px 26px; border: 1px solid var(--stroke); border-radius: 12px; background: color-mix(in srgb, var(--fg) 3%, var(--bg)); text-align: center; display: flex; flex-direction: column; align-items: center; gap: 10px; }
+  .signin-hero .logo { margin-bottom: 4px; width: 44px; height: 44px; }
+  .signin-hero .logo svg { width: 22px; height: 22px; }
+  .signin-hero h3 { margin: 0; font-size: 18px; font-weight: 600; }
+  .signin-hero p { margin: 0 0 6px; color: var(--faint); font-size: 13px; line-height: 1.5; }
+  .empty-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+
   /* History: Toggl's list view */
   .list { flex: 1; min-width: 0; }
   .group { border-bottom: 4px solid var(--stroke); }
   .group:last-child { border-bottom: 0; }
-  .ghead { display: flex; align-items: center; height: 50px; padding: 0 76px 0 20px; font-weight: 600; }
-  .ghead b { font-weight: 600; font-variant-numeric: tabular-nums; }
-  .ghead .ghostbtn { margin-right: 16px; }
-  .row { display: flex; align-items: center; height: 50px; padding: 0 8px 0 20px; }
+  .ghead { display: flex; align-items: center; height: 50px; padding: 0 76px 0 20px; font-weight: 600; gap: 8px; }
+  .ghead b { font-weight: 600; font-variant-numeric: tabular-nums; margin-left: 8px; }
+  .row { display: flex; align-items: center; height: 50px; padding: 0 8px 0 20px; transition: opacity 0.15s; }
+  .row.dim { opacity: 0.28; }
   .row:hover { background: color-mix(in srgb, var(--bg-hover) 45%, transparent); }
   .row.child { padding-left: 60px; background: var(--bg-2); }
   .count { flex: none; width: 30px; height: 30px; margin-right: 10px; border: 1px solid var(--edge); border-radius: 8px; background: var(--bg); color: var(--fg); font: inherit; font-weight: 600; cursor: pointer; box-sizing: border-box; }
@@ -327,7 +346,10 @@
   .gutter { flex: none; width: 77px; position: relative; }
   .gutter span { position: absolute; left: 0; width: 68px; padding: 0 6px 0 3px; box-sizing: border-box; text-align: right; color: var(--faint); transform: translateY(-50%); }
   .col { flex: 1; min-width: 0; position: relative; border-left: 1px solid var(--stroke); cursor: crosshair; }
+  .col .cal-offhours { position: absolute; left: 0; right: 0; background: color-mix(in srgb, #000 18%, transparent); pointer-events: none; z-index: 0; }
   .col .line { position: absolute; left: 0; right: 0; border-top: 1px solid var(--stroke); pointer-events: none; }
+  .col .cal-hover { position: absolute; left: 0; right: 0; height: 1px; background: color-mix(in srgb, var(--fg) 35%, transparent); pointer-events: none; z-index: 4; }
+  .col .cal-hovertip { position: absolute; left: 4px; padding: 1px 5px; border-radius: 4px; background: var(--fg); color: var(--bg); font-size: 10px; font-weight: 700; font-variant-numeric: tabular-nums; pointer-events: none; z-index: 5; transform: translateY(-100%); margin-top: -2px; }
   .col .event, .col .ghost { left: 1px; right: 8px; }
   .col .nowbar { position: absolute; left: 0; right: 0; height: 3px; margin-top: -1px; border-radius: 2px; background: var(--accent); pointer-events: none; z-index: 3; }
   .col .nowbar::before { content: ''; position: absolute; left: -7px; top: -5px; width: 13px; height: 13px; border-radius: 50%; background: var(--accent); }
@@ -337,14 +359,24 @@
   .sheet th { height: 50px; padding: 0 10px; color: var(--faint); font-size: 11px; font-weight: 600; text-transform: uppercase; text-align: center; box-shadow: inset 0 -1px 0 var(--stroke-2); }
   .sheet th:first-child { padding-left: 20px; text-align: left; }
   .sheet td { height: 50px; padding: 0 5px; text-align: center; box-shadow: inset 0 -1px 0 var(--stroke); }
+  .sheet tr { transition: opacity 0.15s; }
+  .sheet tr.dim { opacity: 0.28; }
   .sheet td:first-child { padding: 0 5px 0 20px; text-align: left; }
-  .sheet td:first-child div { display: flex; align-items: center; gap: 12px; min-width: 0; }
+  .sheet td:first-child div { display: flex; align-items: center; gap: 10px; min-width: 0; }
   .sheet td:first-child b { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .sheet .cell { display: inline-grid; place-items: center; width: 65px; max-width: 100%; height: 24px; border: 1px solid var(--edge); border-radius: 8px; background: var(--bg-2); box-sizing: border-box; font-variant-numeric: tabular-nums; }
+  .sheet .sheet-play { opacity: 0; width: 24px; height: 24px; margin-left: auto; }
+  .sheet tr:hover .sheet-play { opacity: 1; }
+  .sheet .cell { display: inline-grid; place-items: center; width: 65px; max-width: 100%; height: 24px; border: 1px solid var(--edge); border-radius: 8px; background: var(--bg-2); box-sizing: border-box; font-variant-numeric: tabular-nums; transition: border-color 0.12s, background 0.12s; }
+  .sheet .cell.clickable { cursor: pointer; }
+  .sheet .cell.clickable:hover { border-color: var(--accent); background: var(--accent-soft); color: var(--fg); }
   .sheet .cell.none { color: transparent; }
+  .sheet .cell.none.clickable:hover { color: var(--accent); }
   .sheet .sum { background: var(--bg-2); font-weight: 600; font-variant-numeric: tabular-nums; }
   .sheet tfoot td { font-weight: 600; }
   .sheet tfoot td:first-child { text-align: right; padding-right: 30px; text-transform: uppercase; }
+  .popdown.cellpop { width: 320px; padding: 8px; }
+  .cellpop-head { display: flex; align-items: center; gap: 8px; padding: 4px 6px 8px; font-size: 12px; font-weight: 600; border-bottom: 1px solid var(--line); }
+  .cellpop-foot { display: flex; gap: 6px; padding: 8px 4px 2px; border-top: 1px solid var(--line); margin-top: 4px; }
 
   /* Floating pieces: Toggl's popdown (suggestions, project picker), its time entry popup, toasts */
   .popdown, .popup { position: fixed; z-index: 20; box-sizing: border-box; background: var(--bg); border: 1px solid var(--stroke); border-radius: 8px; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5); animation: pop 0.12s var(--ease); }
@@ -419,6 +451,8 @@
   .switch[aria-checked="true"] { background: var(--accent); }
   .switch[aria-checked="true"]::after { transform: translateX(16px); background: var(--on-accent); }
   .settings h2 { margin: 22px 0 0; font-size: 14px; font-weight: 600; }
+  .settings .settings-sub { margin: 20px 0 6px; color: var(--faint); }
+  .settings-about { margin-top: 24px; padding-top: 14px; border-top: 1px solid var(--stroke); font-size: 12px; color: var(--faint); display: flex; justify-content: space-between; }
   .keys .broken { color: var(--warn); }
   .keys { display: grid; grid-template-columns: max-content 1fr; gap: 10px 20px; align-items: center; padding: 16px 0 4px; font-size: 12px; color: var(--faint); }
   .keys kbd { font-size: 12px; color: var(--fg); padding: 3px 7px; justify-self: start; }
@@ -472,6 +506,7 @@
 
 <main>
   <header class="timerbar work-tint" id="timerbar">
+    <span class="live-dot" id="liveDot" hidden></span>
     <input id="desc" autocomplete="off" spellcheck="false" placeholder="What are you working on?">
     <div id="projectSlot"></div>
     <button class="square billable" id="billable" title="Billable"><svg viewBox="0 0 12 18"><path d="M2.5 12C3 13.5 4 14.5 6 14.5s3.5-1.2 3.5-2.7c0-4-7-1.6-7-5.6C2.5 4.7 4 3.5 6 3.5c1.5 0 3 1 3.5 2.5M6 2v14" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"/></svg></button>
@@ -532,6 +567,17 @@
       </div>
       <span class="total caps" id="totalA"></span>
       <span class="total caps" id="totalB"></span>
+      <div class="subhead-tools" id="subheadTools">
+        <div class="hist-filter" id="histFilter" hidden>
+          <svg viewBox="0 0 14 14"><path d="M6 0a6 6 0 0 1 4.74 9.68l3 3a.75.75 0 0 1-1.06 1.06l-3-3A6 6 0 1 1 6 0Zm0 1.5a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9Z"/></svg>
+          <input id="histSearch" placeholder="Filter entries…" autocomplete="off" spellcheck="false">
+          <button class="square billable" id="histBillable" title="Billable only"><svg viewBox="0 0 12 18"><path d="M2.5 12C3 13.5 4 14.5 6 14.5s3.5-1.2 3.5-2.7c0-4-7-1.6-7-5.6C2.5 4.7 4 3.5 6 3.5c1.5 0 3 1 3.5 2.5M6 2v14" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"/></svg></button>
+        </div>
+        <button class="tlbtn" id="viewThisWeek" title="Back to this week" hidden>This week</button>
+        <button class="tlbtn nowbtn" id="viewNow" title="Scroll to current time" hidden>• Now</button>
+        <button class="tlbtn" id="viewSnap" title="Snap step (Alt inverts during drag)" hidden>Snap 5m</button>
+        <button class="tlbtn" id="viewCopy" title="Copy week summary">Copy week</button>
+      </div>
     </div>
     <div class="summary" id="summary"></div>
     <div class="views">
@@ -614,7 +660,10 @@
   let viewSpan = WORK_HOURS[1] - WORK_HOURS[0]; // visible hours [2..24]
   let hourWidth = 80;     // px per hour for the current viewport
   let userViewport = false; // true after manual pan/zoom on the current day
-  let filterProject = null; // null | 'none' | project_id
+  let filterProject = null; // null | 'none' | project_id (Today)
+  let viewFilterProject = null; // null | 'none' | project_id (Calendar / Timesheet / History)
+  let histQuery = '';
+  let histBillableOnly = false;
   let drawn = {};         // what each part was last built from
   let revision = 0;       // bumped when the theme, the time format or prefs change
   let goalWasReached = null;
@@ -979,6 +1028,7 @@
     $('duration').classList.toggle('editable', !!current);
     $('duration').title = planned ? `Planned ${timeOfDay(planned.start)} – ${timeOfDay(planned.stop)}. Click to change.` : current ? `Started at ${timeOfDay(current.start)}. Click to change.` : '';
     Toggl.tintWith($('timerbar'), current);
+    $('liveDot').hidden = !runningNow();
     $('until').hidden = !planned && !paused;
     $('until').classList.toggle('paused', !!paused);
     if (planned) $('until').textContent = `until ${timeOfDay(planned.stop)}`;
@@ -1349,7 +1399,8 @@
     const from = (hoursInto(dayStart, entry.start) - originHour) * scale;
     const size = Math.max(axis === 'x' ? 3 : 20, (lengthOf(entry) / 3600) * scale);
     const compact = axis === 'x' && slot.lanes > 1;
-    const node = el('div', 'event' + (live ? ' running' : '') + (compact ? ' compact' : '') + (slot.lanes > 2 ? ' tiny' : '') + (axis === 'x' && isFilteredOut(entry) ? ' dim' : ''));
+    const dimmed = axis === 'x' ? isFilteredOut(entry) : (viewFilterProject !== null && projectFilterKey(entry) !== viewFilterProject);
+    const node = el('div', 'event' + (live ? ' running' : '') + (compact ? ' compact' : '') + (slot.lanes > 2 ? ' tiny' : '') + (dimmed ? ' dim' : ''));
     node.dataset.entryId = entry.id;
     node.dataset.projectKey = projectFilterKey(entry);
     node.style.background = Toggl.projectTint(entry.project_color, axis === 'x' ? 0.14 : 0.08);
@@ -2268,6 +2319,40 @@
     return row;
   }
 
+  function signInHero() {
+    const card = el('div', 'signin-hero');
+    const mark = el('div', 'logo');
+    mark.innerHTML = '<svg viewBox="0 0 16 16"><path d="M7 1h2v7H7V1Zm3.5 1.4a6 6 0 1 1-5 0v2.3a4 4 0 1 0 5 0V2.4Z"/></svg>';
+    const btn = el('button', 'primary', 'Sign in to Toggl Track');
+    btn.addEventListener('click', () => post({ cmd: 'open' }));
+    card.append(mark, el('h3', '', 'Sign in to Toggl Track'),
+      el('p', '', 'Your Toggl session stays locally inside WebView2. Log in once to track time, edit your timeline, and sync offline.'), btn);
+    return card;
+  }
+
+  function emptyDayBox(offset) {
+    const box = el('div', 'empty');
+    box.append(el('div', '', offset === 0 ? 'Nothing tracked today yet. Type a task above, pick one from Quick start, or click/drag across the timeline.' : offset > 0 ? 'Nothing planned on this day yet. Drag across the timeline or click + Add time to schedule a block.' : 'No time entries on this day. Drag across the timeline or type “task 1:30” above to add some.'));
+    if (state.auth && connected) {
+      const actions = el('div', 'empty-actions');
+      const addBtn = el('button', 'ghostbtn', '+ Add time');
+      addBtn.addEventListener('click', addAfterLast);
+      actions.append(addBtn);
+      if (offset === 0) {
+        const startBtn = el('button', 'ghostbtn', 'Start typing task (N)');
+        startBtn.addEventListener('click', () => { $('desc').focus(); suggest(); });
+        actions.append(startBtn);
+        if (state.recent[0]) {
+          const cont = el('button', 'ghostbtn', `Continue “${state.recent[0].description || 'No description'}”`);
+          cont.addEventListener('click', () => startTask(state.recent[0]));
+          actions.append(cont);
+        }
+      }
+      box.append(actions);
+    }
+    return box;
+  }
+
   function gapRow(gap) {
     // The stretch up to now is a break when the work is paused, not a timer forgotten.
     const onBreak = gap.open && !!pausedNow();
@@ -2351,12 +2436,9 @@
     if (state.auth && connected) head.append(add);
     if (entries.length || current) head.append(copy);
     box.append(head);
-    if (!state.auth) { box.append(el('div', 'empty', 'Log in to Toggl Track to see your time entries.')); return; }
+    if (!state.auth) { box.append(signInHero()); return; }
     if (!connected) { box.append(el('div', 'empty', 'Connecting to Toggl…')); return; }
-    if (!entries.length && !current) {
-      box.append(el('div', 'empty', dayOffset === 0 ? 'Nothing tracked today yet. Type a task above and press Enter, pick one from Quick start, or drag across the timeline to add time after the fact.' : 'No time entries on this day. Drag across the timeline or type “task 1:30” above to add some.'));
-      return;
-    }
+    if (!entries.length && !current) { box.append(emptyDayBox(dayOffset)); return; }
     const items = [...allOn(dayOffset).map((entry) => ({ at: entry.start, entry })), ...gapsOn(dayOffset).map((gap) => ({ at: gap.from + 1, gap }))]
       .sort((a, b) => b.at - a.at);
     for (const item of items) box.append(item.entry ? dayRow(item.entry) : gapRow(item.gap));
@@ -2571,6 +2653,50 @@
     else { set($('totalA'), 'Week total', week); set($('totalB'), '', 0); }
   }
 
+  function copyWeek() {
+    const days = periodDays().filter((offset) => offset <= DAYS_AHEAD);
+    const groups = new Map();
+    let total = 0;
+    for (const offset of days) {
+      for (const entry of allOn(offset)) {
+        const sec = countedOn(entry);
+        total += sec;
+        const g = groups.get(taskKey(entry)) || { entry, seconds: 0 };
+        g.seconds += sec;
+        groups.set(taskKey(entry), g);
+      }
+    }
+    const lines = [...groups.values()].sort((a, b) => b.seconds - a.seconds)
+      .map(({ entry, seconds }) => `${hoursMinutes(seconds)}  ${entry.description || 'No description'}${entry.project_name ? ' · ' + entry.project_name : ''}`);
+    const first = days[0];
+    const text = `Week W${isoWeek(dayAt(first))} — ${hoursMinutes(total)}\n${lines.join('\n')}`;
+    const area = el('textarea');
+    area.value = text;
+    area.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0;user-select:text';
+    document.body.append(area);
+    area.select();
+    const copied = document.execCommand('copy');
+    area.remove();
+    toast(copied ? `Copied ${lines.length} ${lines.length === 1 ? 'task' : 'tasks'} for W${isoWeek(dayAt(first))}` : 'Could not copy');
+  }
+
+  function applyViewFilter() {
+    if (page === 'calendar') {
+      for (const n of document.querySelectorAll('#calGrid .event')) {
+        n.classList.toggle('dim', viewFilterProject !== null && n.dataset.projectKey !== viewFilterProject);
+      }
+    } else if (page === 'list') {
+      for (const n of document.querySelectorAll('#allList .row')) {
+        n.classList.toggle('dim', viewFilterProject !== null && n.dataset.projectKey !== viewFilterProject);
+      }
+    } else if (page === 'sheet') {
+      for (const n of document.querySelectorAll('#sheetBox tbody tr')) {
+        n.classList.toggle('dim', viewFilterProject !== null && n.dataset.projectKey !== viewFilterProject);
+      }
+    }
+    renderSubhead();
+  }
+
   function renderSubhead() {
     const label = $('periodLabel');
     label.innerHTML = ICON.calendar;
@@ -2582,6 +2708,14 @@
       $('prev').disabled = weekOffset <= -1;
       $('next').disabled = weekOffset >= 1;
     }
+    $('histFilter').hidden = page !== 'list';
+    $('viewThisWeek').hidden = page === 'list' || weekOffset === 0;
+    $('viewNow').hidden = page !== 'calendar' || weekOffset !== 0;
+    $('viewSnap').hidden = page !== 'calendar';
+    $('viewSnap').textContent = prefs.snap === 1 ? 'Free 1m' : 'Snap 5m';
+    $('viewSnap').classList.toggle('on', prefs.snap === 1);
+    $('viewCopy').hidden = page === 'list' || !state.auth;
+    $('histBillable').classList.toggle('on', histBillableOnly);
     for (const section of document.querySelectorAll('.view')) section.hidden = section.id !== `view-${page}`;
     renderTotals();
 
@@ -2589,21 +2723,30 @@
     const shares = new Map();
     const all = (page === 'list' ? Array.from({ length: DAYS_BACK + 1 }, (_, index) => -index) : periodDays()).flatMap((offset) => (offset > DAYS_AHEAD ? [] : allOn(offset)));
     for (const entry of all) {
-      const share = shares.get(entry.project_id || 0) || { name: entry.project_name || 'No project', color: entry.project_color, seconds: 0 };
+      const pKey = projectFilterKey(entry);
+      const share = shares.get(pKey) || { key: pKey, name: entry.project_name || 'No project', color: entry.project_color, seconds: 0 };
       share.seconds += countedOn(entry);
-      shares.set(entry.project_id || 0, share);
+      shares.set(pKey, share);
     }
+    if (viewFilterProject !== null && !shares.has(viewFilterProject)) viewFilterProject = null;
     const summary = $('summary');
     summary.textContent = '';
     summary.classList.toggle('empty', !shares.size);
-    for (const share of shares.size ? [...shares.values()].sort((a, b) => b.seconds - a.seconds) : [{ name: '', color: '', seconds: 1 }]) {
-      const part = el('div');
+    for (const share of shares.size ? [...shares.values()].sort((a, b) => b.seconds - a.seconds) : [{ key: null, name: '', color: '', seconds: 1 }]) {
+      const active = share.key !== null && viewFilterProject === share.key;
+      const part = el('div', (active ? 'active' : viewFilterProject !== null && share.key !== null ? 'dim' : ''));
       part.style.flex = `${Math.max(1, Math.round(share.seconds))} 1 0`;
       const name = el('span', 'caps', share.name);
       name.style.color = Toggl.projectColor(share.color);
       const line = el('i');
       if (shares.size) line.style.background = share.color ? Toggl.projectColor(share.color) : 'var(--stroke-2)';
-      part.title = shares.size ? `${share.name}: ${clock(share.seconds)}` : '';
+      part.title = shares.size ? `${share.name}: ${clock(share.seconds)} — click to filter` : '';
+      if (shares.size && share.key !== null) {
+        part.addEventListener('click', () => {
+          viewFilterProject = viewFilterProject === share.key ? null : share.key;
+          applyViewFilter();
+        });
+      }
       part.append(name, line);
       summary.append(part);
     }
@@ -2622,7 +2765,9 @@
 
   function rowNode(entries, day, child) {
     const first = entries[0];
-    const row = el('div', 'row' + (child ? ' child' : ''));
+    const dimmed = viewFilterProject !== null && projectFilterKey(first) !== viewFilterProject;
+    const row = el('div', 'row' + (child ? ' child' : '') + (dimmed ? ' dim' : ''));
+    row.dataset.projectKey = projectFilterKey(first);
     const key = `${day}|${taskKey(first)}|${first.billable}`;
     if (entries.length > 1) {
       const count = el('button', 'count' + (opened.has(key) ? ' open' : ''), String(entries.length));
@@ -2645,26 +2790,37 @@
       icon(ICON.play, 'square', 'Continue this time entry', () => startTask(first)),
       icon(ICON.more, 'square more', single ? 'Edit' : 'Show the entries of this group', open));
     for (const part of [text, range, project]) if (part) part.addEventListener('click', open);
+    if (single) row.addEventListener('contextmenu', (event) => entryMenu(event, single));
     return row;
   }
 
   function renderHistory() {
     const days = Array.from({ length: DAYS_BACK + 1 }, (_, index) => -index);
-    const key = JSON.stringify([revision, state.auth, days.map((offset) => entriesOn(offset).map((entry) => [entry.id, entry.description, entry.start, entry.stop, entry.project_id, entry.billable]))]);
+    const needle = histQuery.trim().toLowerCase();
+    const key = JSON.stringify([revision, state.auth, needle, histBillableOnly, viewFilterProject, days.map((offset) => entriesOn(offset).map((entry) => [entry.id, entry.description, entry.start, entry.stop, entry.project_id, entry.billable]))]);
     if (drawn.allList === key) return;
     drawn.allList = key;
     const box = $('allList');
     box.textContent = '';
+    if (!state.auth) { box.append(signInHero()); return; }
     let any = false;
     for (const offset of days) {
-      const entries = entriesOn(offset);
+      const rawEntries = entriesOn(offset);
+      const entries = rawEntries.filter((e) => {
+        if (histBillableOnly && !e.billable) return false;
+        if (needle && !`${e.description || ''} ${e.project_name || ''}`.toLowerCase().includes(needle)) return false;
+        return true;
+      });
       if (!entries.length) continue;
       any = true;
       const group = el('div', 'group');
       const head = el('div', 'ghead');
+      const copyBtn = el('button', 'ghostbtn', 'Copy');
+      copyBtn.title = 'Copy day summary';
+      copyBtn.addEventListener('click', () => copyDay(offset));
       const open = el('button', 'ghostbtn', 'Open day');
       open.addEventListener('click', () => showDay(offset));
-      head.append(el('span', '', dateLabel(offset)), el('span', 'grow'), open, el('b', '', clock(sumOf(entries))));
+      head.append(el('span', '', dateLabel(offset)), el('span', 'grow'), copyBtn, open, el('b', '', clock(sumOf(entries))));
       group.append(head);
       for (const groupEntries of groupsOf(entries)) {
         group.append(rowNode(groupEntries, offset, false));
@@ -2672,7 +2828,9 @@
       }
       box.append(group);
     }
-    if (!any) box.append(el('div', 'empty', !state.auth ? 'Log in to Toggl Track to see your time entries.' : 'No time entries in the last two weeks.'));
+    if (!any) {
+      box.append(el('div', 'empty', needle || histBillableOnly ? 'No matching time entries.' : 'No time entries in the last two weeks.'));
+    }
   }
 
   // Calendar: the week
@@ -2681,7 +2839,8 @@
     const first = weekFirst(weekOffset);
     const scale = ZOOMS[zoom];
     const current = runningNow();
-    const key = JSON.stringify([weekOffset, zoom, revision, state.auth, current && [current.id, current.description, current.start, current.project_id],
+    const [ws, we] = workHours();
+    const key = JSON.stringify([weekOffset, zoom, revision, state.auth, ws, we, viewFilterProject, current && [current.id, current.description, current.start, current.project_id],
       [0, 1, 2, 3, 4, 5, 6].map((index) => (first + index > DAYS_AHEAD ? [] : entriesOn(first + index).map((entry) => [entry.id, entry.description, entry.start, entry.stop, entry.project_id])))]);
     if (drawn.calendar === key) return;
     drawn.calendar = key;
@@ -2717,16 +2876,44 @@
 
       const column = el('div', 'col');
       column.dataset.offset = offset;
+      if (ws > 0) {
+        const offTop = el('div', 'cal-offhours');
+        offTop.style.top = '0px'; offTop.style.height = `${ws * scale}px`;
+        column.append(offTop);
+      }
+      if (we < 24) {
+        const offBot = el('div', 'cal-offhours');
+        offBot.style.top = `${we * scale}px`; offBot.style.height = `${(24 - we) * scale}px`;
+        column.append(offBot);
+      }
       for (let hour = every; hour < 24; hour += every) { const line = el('div', 'line'); line.style.top = `${hour * scale}px`; column.append(line); }
       if (offset <= DAYS_AHEAD && offset >= -DAYS_BACK && state.auth) {
         const start = dayAt(offset);
         const all = [...entriesOn(offset), ...(offset === 0 && current ? [current] : [])];
         const lanes = lanesOf(all);
         for (const entry of all) column.append(eventNode(entry, 'y', start, scale, 0, lanes.get(entry)));
-        if (offset === 0) { nowbar = el('div', 'nowbar'); column.append(nowbar); }
+        if (offset === 0) {
+          nowbar = el('div', 'nowbar');
+          nowbar.style.top = `${hoursInto(dayAt(0), Date.now()) * scale}px`;
+          column.append(nowbar);
+        }
+        const calHover = el('div', 'cal-hover'); calHover.hidden = true;
+        const calHoverTip = el('div', 'cal-hovertip'); calHoverTip.hidden = true;
+        column.append(calHover, calHoverTip);
+        const hideCalHover = () => { calHover.hidden = true; calHoverTip.hidden = true; };
+        column.addEventListener('mousemove', (event) => {
+          if (move || drag || event.target.closest('.event')) return hideCalHover();
+          const min = snap(((event.clientY - column.getBoundingClientRect().top) / scale) * 60, event.altKey);
+          const y = (min / 60) * scale;
+          calHover.hidden = false; calHover.style.top = `${y}px`;
+          calHoverTip.hidden = false; calHoverTip.style.top = `${Math.max(16, y)}px`;
+          calHoverTip.textContent = timeOfDay(Toggl.atMinutes(start, min));
+        });
+        column.addEventListener('mouseleave', hideCalHover);
         column.addEventListener('mousedown', (event) => {
           if (event.button !== 0) return;
           event.preventDefault();
+          hideCalHover();
           const at = snap(((event.clientY - column.getBoundingClientRect().top) / ZOOMS[zoom]) * 60, event.altKey);
           const ghost = el('div', 'ghost');
           ghost.hidden = true;
@@ -2753,10 +2940,48 @@
     if (next !== zoom) { zoom = next; renderCalendar(); }
   }, { passive: false });
 
+  function sheetCellMenu(task, offset, dayEntries, anchor) {
+    const node = el('div', 'popdown cellpop');
+    const head = el('div', 'cellpop-head');
+    head.append(el('span', 'grow', `${task.entry.description || 'No description'} · ${shortDate(offset)}`));
+    node.append(head);
+    for (const entry of dayEntries) {
+      const item = el('div', 'item');
+      item.append(el('span', 'text', `${timeOfDay(entry.start)} – ${entry.stop ? timeOfDay(entry.stop) : 'now'}`),
+        el('span', 'grow'), el('b', '', hoursMinutes(lengthOf(entry))));
+      item.addEventListener('mouseenter', () => item.classList.add('on'));
+      item.addEventListener('mouseleave', () => item.classList.remove('on'));
+      item.addEventListener('click', () => { closeLayer(node); editEntry(entry, anchor); });
+      node.append(item);
+    }
+    const foot = el('div', 'cellpop-foot');
+    const addBtn = el('button', 'ghostbtn', '+ Add entry');
+    addBtn.addEventListener('click', () => { closeLayer(node); openSheetNewEntry(task.entry, offset, anchor); });
+    const dayBtn = el('button', 'ghostbtn', 'Open day');
+    dayBtn.addEventListener('click', () => { closeLayer(node); showDay(offset); });
+    foot.append(addBtn, dayBtn);
+    node.append(foot);
+    float(node, anchor);
+  }
+
+  function openSheetNewEntry(templateEntry, offset, anchor) {
+    const [ws] = workHours();
+    const base = dayAt(offset);
+    const lastEnd = Math.max(0, ...allOn(offset).filter((e) => e.stop).map((e) => e.stop));
+    const startMs = lastEnd ? Math.min(base + 23 * 3600000, lastEnd) : Toggl.atMinutes(base, ws * 60);
+    const stopMs = Math.min(base + 24 * 3600000, startMs + 3600000);
+    entryPopup({
+      id: null, day: offset, description: templateEntry.description || '',
+      project: projectOf(templateEntry), billable: !!templateEntry.billable,
+      task_id: templateEntry.task_id || null, tags: templateEntry.tags || [],
+      start: startMs, stop: stopMs,
+    }, anchor);
+  }
+
   // Timesheet: tasks down, the days of the week across
   function renderSheet() {
     const days = periodDays();
-    const key = JSON.stringify([weekOffset, revision, state.auth,
+    const key = JSON.stringify([weekOffset, revision, state.auth, viewFilterProject,
       days.map((offset) => allOn(offset).map((e) => [e.id, e.description, e.project_id, e.start, e.stop]))]);
     if (drawn.sheet === key) return;
     drawn.sheet = key;
@@ -2764,8 +2989,10 @@
     for (const offset of days) {
       if (offset > DAYS_AHEAD) continue;
       for (const entry of allOn(offset)) {
-        const task = tasks.get(taskKey(entry)) || { entry, days: new Map(), total: 0 };
+        const task = tasks.get(taskKey(entry)) || { entry, days: new Map(), dayEntries: new Map(), total: 0 };
         task.days.set(offset, (task.days.get(offset) || 0) + countedOn(entry));
+        if (!task.dayEntries.has(offset)) task.dayEntries.set(offset, []);
+        task.dayEntries.get(offset).push(entry);
         task.total += countedOn(entry);
         tasks.set(taskKey(entry), task);
       }
@@ -2779,13 +3006,32 @@
     const head = el('thead'); head.append(headRow);
     const body = el('tbody');
     for (const task of sorted) {
-      const row = el('tr');
+      const pKey = projectFilterKey(task.entry);
+      const row = el('tr', viewFilterProject !== null && pKey !== viewFilterProject ? 'dim' : '');
+      row.dataset.projectKey = pKey;
       const what = el('td'); const inner = el('div');
       if (task.entry.project_name) inner.append(Toggl.projectElement(task.entry.project_name, task.entry.project_color, false));
       inner.append(el('b', '', task.entry.description || 'No description'));
+      inner.append(icon(ICON.play, 'square sheet-play', 'Start timer for this task', () => startTask(task.entry)));
       what.append(inner);
       row.append(what);
-      for (const offset of days) { const cell = el('td'); const seconds = task.days.get(offset) || 0; cell.append(el('span', 'cell' + (seconds ? '' : ' none'), seconds ? hoursMinutes(seconds) : '0')); row.append(cell); }
+      for (const offset of days) {
+        const cell = el('td');
+        const seconds = task.days.get(offset) || 0;
+        const reachable = state.auth && offset >= -DAYS_BACK && offset <= DAYS_AHEAD;
+        const pill = el('span', 'cell' + (seconds ? '' : ' none') + (reachable ? ' clickable' : ''), seconds ? hoursMinutes(seconds) : '+');
+        if (reachable) {
+          const list = task.dayEntries.get(offset) || [];
+          pill.title = seconds ? `${shortDate(offset)}: ${hoursMinutes(seconds)} — click to view/edit` : `Add ${task.entry.description || 'entry'} on ${shortDate(offset)}`;
+          pill.addEventListener('click', () => {
+            const rect = pill.getBoundingClientRect();
+            if (list.length) sheetCellMenu(task, offset, list, rect);
+            else openSheetNewEntry(task.entry, offset, rect);
+          });
+        }
+        cell.append(pill);
+        row.append(cell);
+      }
       row.append(el('td', 'sum', hoursMinutes(task.total)));
       body.append(row);
     }
@@ -2795,8 +3041,9 @@
     table.append(group, head, body, foot);
     const box = $('sheetBox');
     box.textContent = '';
+    if (!state.auth) { box.append(signInHero()); return; }
     box.append(table);
-    if (!sorted.length) box.append(el('div', 'empty', state.auth ? 'No time entries in this week.' : 'Log in to Toggl Track to see your timesheet.'));
+    if (!sorted.length) box.append(el('div', 'empty', 'No time entries in this week.'));
   }
 
   // "1:30", "1:30:00", "45m", "45", "1.5h", "2h 15m" as seconds, or null.
@@ -3234,7 +3481,9 @@
     const typing = el('div', 'keys');
     for (const [typed, what] of [['task', 'Start the timer'], ['task 40m', 'Add 40 minutes (also 1:30, 1.5h)'], ['task 14:00-15:30', 'Add that stretch'],
       ['task 14:00-', 'Start a timer that has been running since 14:00'], ['task -15m', 'Start a timer that began 15 minutes ago']]) typing.append(el('kbd', '', typed), el('span', '', what));
-    box.append(el('h2', '', 'Keyboard & Timeline'), keys, el('h2', '', 'What you can type'), typing);
+    const about = el('div', 'settings-about');
+    about.append(el('span', '', 'Toggl Desktop v1.0.0'), el('span', '', 'Native Rust + WebView2 · Offline-first sync'));
+    box.append(el('h2', '', 'Keyboard & Timeline'), keys, el('h2', '', 'What you can type'), typing, about);
   }
 
   // Putting it together
@@ -3293,6 +3542,15 @@
   $('backToday').addEventListener('click', () => showDay(0));
   $('prev').addEventListener('click', () => step(-1));
   $('next').addEventListener('click', () => step(1));
+  $('viewThisWeek').addEventListener('click', () => { leaveFloating(); weekOffset = 0; renderAll(); });
+  $('viewNow').addEventListener('click', () => {
+    const scale = ZOOMS[zoom];
+    $('calBody').scrollTo({ top: Math.max(0, (hoursInto(dayAt(0), Date.now()) - 2) * scale), behavior: 'smooth' });
+  });
+  $('viewSnap').addEventListener('click', () => savePrefs({ snap: prefs.snap === 1 ? 5 : 1 }));
+  $('viewCopy').addEventListener('click', copyWeek);
+  $('histSearch').addEventListener('input', (event) => { histQuery = event.target.value; renderHistory(); });
+  $('histBillable').addEventListener('click', () => { histBillableOnly = !histBillableOnly; renderSubhead(); renderHistory(); });
   window.addEventListener('keydown', (event) => {
     if (move && event.key === 'Escape') { event.preventDefault(); return dropBlock(true); }
     const editing = event.target instanceof HTMLInputElement;
@@ -3312,6 +3570,7 @@
     if (event.key === 'Escape') {
       if (layers.length) return closeFloating();
       if (filterProject !== null) { filterProject = null; return applyProjectFilter(); }
+      if (viewFilterProject !== null) { viewFilterProject = null; return applyViewFilter(); }
       return post({ cmd: 'hideToday' });
     }
     if (event.ctrlKey && !event.altKey && event.code === 'KeyZ') { event.preventDefault(); return undoLast(); }

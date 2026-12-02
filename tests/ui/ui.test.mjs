@@ -571,3 +571,58 @@ test('working hours setting updates the default timeline range', withApp({}, asy
   await app.today.click('[data-page="today"]');
   assert.equal(await app.today.textContent('#tlRange'), '10:00 – 20:00');
 }));
+
+test('calendar positions the now indicator immediately on switch', withApp({ seed: seedWeek }, async (app) => {
+  await app.today.click('[data-page="calendar"]');
+  await sleep(80);
+  const top = await app.today.evaluate(() => parseFloat(document.querySelector('#calGrid .nowbar')?.style.top || '0'));
+  assert.ok(top > 0, `expected positive nowbar top, got ${top}`);
+}));
+
+test('timesheet clickable cells open quick-add or cell actions', withApp({ seed: seedWeek }, async (app) => {
+  await app.today.click('[data-page="sheet"]');
+  await sleep(80);
+  const emptyCell = app.today.locator('#sheetBox .cell.clickable.none').first();
+  await emptyCell.click();
+  await app.today.waitForSelector('.popup');
+  await app.today.keyboard.press('Escape');
+
+  const filledCell = app.today.locator('#sheetBox .cell.clickable:not(.none)').first();
+  await filledCell.click();
+  await app.today.waitForSelector('.popdown.cellpop');
+  await app.today.keyboard.press('Escape');
+}));
+
+test('history search, billable filter, and context menu work', withApp({ seed: seedWeek }, async (app) => {
+  await app.today.click('[data-page="list"]');
+  await sleep(80);
+  const before = await app.today.locator('#allList .row').count();
+  assert.ok(before >= 2, `expected at least 2 rows, got ${before}`);
+  await app.today.fill('#histSearch', 'standup');
+  await sleep(60);
+  const filtered = await app.today.locator('#allList .row').count();
+  assert.ok(filtered >= 1 && filtered < before, `expected filtered count < ${before}, got ${filtered}`);
+  await app.today.fill('#histSearch', '');
+  await app.today.click('#histBillable');
+  await sleep(60);
+  const billableCount = await app.today.locator('#allList .row').count();
+  assert.ok(billableCount >= 1 && billableCount < before, `expected billable count < ${before}, got ${billableCount}`);
+  await app.today.click('#histBillable');
+  await sleep(60);
+  await app.today.locator('#allList .row:not(:has(.count))').first().click({ button: 'right' });
+  await app.today.waitForSelector('.popdown.menu');
+}));
+
+test('signed-out state shows hero CTA that opens Toggl login', withApp({}, async (app) => {
+  await app.today.evaluate(() => {
+    window.__posted = [];
+    const orig = window.ipc.postMessage;
+    window.ipc.postMessage = (raw) => { try { window.__posted.push(JSON.parse(raw)); } catch {} return orig(raw); };
+    window.__ui.setState({ type: 'state', auth: false });
+  });
+  await app.today.waitForSelector('.signin-hero .primary');
+  await app.today.click('.signin-hero .primary');
+  await sleep(60);
+  const cmds = await app.today.evaluate(() => window.__posted.map((m) => m.cmd));
+  assert.ok(cmds.includes('open'), `expected open cmd, got ${JSON.stringify(cmds)}`);
+}));

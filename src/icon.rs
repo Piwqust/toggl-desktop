@@ -37,6 +37,45 @@ pub fn render(size: u32, active: bool) -> Vec<u8> {
     out
 }
 
+/// The tray icon: a disc filling the icon with a number on it, the hours tracked today. The disc
+/// is the brand pink while work goes on, grey when nothing is tracked and green once the day's goal
+/// is met. `digits` is the number's coverage (0-255) on a square `scale` times finer than the icon,
+/// as drawn by the system's font (win::text_mask); the icon is `size` x `size` pixels.
+pub fn render_number(size: u32, working: bool, done: bool, digits: &[u8], scale: u32) -> Vec<u8> {
+    const PINK: [f32; 3] = [229.0, 124.0, 216.0];
+    const GREY: [f32; 3] = [150.0, 150.0, 150.0];
+    const GREEN: [f32; 3] = [61.0, 214.0, 128.0];
+    let disc = if done { GREEN } else if working { PINK } else { GREY };
+    let ink = if working || done { [44.0, 19.0, 56.0] } else { [28.0, 28.0, 28.0] };
+    let fine = size * scale;
+    let mut out = Vec::with_capacity((size * size * 4) as usize);
+    for py in 0..size {
+        for px in 0..size {
+            let (mut color, mut coverage) = ([0.0f32; 3], 0u32);
+            for sy in 0..scale {
+                for sx in 0..scale {
+                    let (fx, fy) = (px * scale + sx, py * scale + sy);
+                    let x = (fx as f32 + 0.5) / fine as f32;
+                    let y = (fy as f32 + 0.5) / fine as f32;
+                    if distance(x, y, 0.5, 0.5) > 0.5 {
+                        continue;
+                    }
+                    let mark = digits.get((fy * fine + fx) as usize).copied().unwrap_or(0) as f32 / 255.0;
+                    for c in 0..3 {
+                        color[c] += disc[c] + (ink[c] - disc[c]) * mark;
+                    }
+                    coverage += 1;
+                }
+            }
+            for c in color {
+                out.push(if coverage > 0 { (c / coverage as f32).round() as u8 } else { 0 });
+            }
+            out.push((coverage as f32 / (scale * scale) as f32 * 255.0).round() as u8);
+        }
+    }
+    out
+}
+
 fn distance(x: f32, y: f32, cx: f32, cy: f32) -> f32 {
     ((x - cx) * (x - cx) + (y - cy) * (y - cy)).sqrt()
 }

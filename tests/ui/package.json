@@ -1,0 +1,12 @@
+{
+  "name": "toggl-desktop-ui-tests",
+  "private": true,
+  "type": "module",
+  "description": "Runs the app's own pages and bridge script in headless Edge against a fake Toggl",
+  "scripts": {
+    "test": "node --test --test-concurrency=1 *.test.mjs"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.57.0"
+  }
+}

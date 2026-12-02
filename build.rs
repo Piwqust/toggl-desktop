@@ -1,6 +1,7 @@
 use std::{env, fs, path::PathBuf};
 
 #[path = "src/icon.rs"]
+#[allow(dead_code)] // the tray icon is drawn at run time only
 mod icon;
 
 fn main() {

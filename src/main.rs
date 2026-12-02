@@ -64,7 +64,7 @@ const AUTH_HOSTS: [&str; 3] = ["accounts.google.com", "appleid.apple.com", "logi
 // Panel sizes in logical pixels.
 const MINI_SIZE: (f64, f64) = (380.0, 60.0);
 const QUICK_SIZE: (f64, f64) = (640.0, 440.0);
-const IDLE_PROMPT_SIZE: (f64, f64) = (440.0, 240.0);
+const IDLE_PROMPT_SIZE: (f64, f64) = (440.0, 268.0);
 /// The tray icon's menu; its page reports the height it needs.
 const TRAY_SIZE: (f64, f64) = (320.0, 460.0);
 /// Wide and low by default: the day strip across the top, the list beside the timer bar.
