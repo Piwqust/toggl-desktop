@@ -31,6 +31,14 @@ body {
 }
 [hidden] { display: none !important; }
 button { font: inherit; color: inherit; }
+button:focus-visible, [tabindex]:focus-visible, input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+input:focus-visible { outline-offset: 0; }
+#desc:focus-visible, #input:focus-visible, .popdown .filter input:focus-visible, .popup .what:focus-visible {
+  outline: none;
+}
 
 /* The round start/stop button of the timer bar. */
 .timer-button {
@@ -50,6 +58,25 @@ button { font: inherit; color: inherit; }
 .timer-button.stop .disc { fill: var(--stop); }
 .timer-button.stop:hover .disc { fill: var(--stop-hover); }
 .timer-button .mark { fill: var(--on-accent); }
+
+/* A panel tinted with the project being worked on (Toggl.tintWith). */
+.work-tint { position: relative; }
+.work-tint::before {
+  content: ''; position: absolute; inset: 0; pointer-events: none; border-radius: inherit;
+  background: var(--work-tint, none); opacity: 0; transition: opacity 0.5s var(--ease);
+}
+.work-tint.tinted::before { opacity: 1; }
+.work-tint > * { position: relative; }
+
+/* The round pause button beside the timer button: an outline, the timer button stays the main one. */
+.pause-button {
+  flex: none; width: 34px; height: 34px; padding: 0; border: 0; border-radius: 50%;
+  display: grid; place-items: center; background: transparent; color: var(--fg); cursor: pointer;
+  box-shadow: inset 0 0 0 2px var(--stroke-2); transition: box-shadow 0.12s, color 0.12s;
+}
+.pause-button svg { display: block; width: 11px; height: 13px; fill: currentColor; }
+.pause-button:hover { box-shadow: inset 0 0 0 2px var(--accent); color: var(--accent); }
+.pause-button[hidden] { display: none; }
 
 .duration { font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
 

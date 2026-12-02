@@ -42,6 +42,12 @@
   .hint { padding: 14px 21px 0; font-size: 12px; line-height: 1.34; color: var(--faint); }
   .hint b { color: var(--fg); font-weight: 600; }
   #message { flex: none; padding: 9px 21px; color: var(--error); box-shadow: 0 -1px 0 var(--stroke); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #syncLine { flex: none; padding: 9px 21px; font-size: 12px; color: var(--faint); box-shadow: 0 -1px 0 var(--stroke); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #syncLine b { margin-right: 6px; color: var(--fg); font-weight: 600; }
+  #noticeText { color: var(--fg); font-size: 12px; line-height: 17px; max-height: 102px; margin: 0; overflow-y: auto; user-select: text; }
+  .group .keys { margin-left: 8px; font-weight: 500; text-transform: none; letter-spacing: 0; color: var(--faint); }
+  #syntaxHint { flex: none; padding: 7px 21px; font-size: 11.5px; color: var(--faint); box-shadow: 0 -1px 0 var(--stroke); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #syntaxHint b { color: var(--label); font-weight: 600; }
 
   /* Idle prompt: one of Toggl's dialogs. */
   .prompt { display: flex; flex-direction: column; height: 100%; padding: 16px 20px 20px; box-sizing: border-box; }
@@ -66,7 +72,7 @@
   .pair .button { flex: 1; }
   .button {
     flex: none; height: 36px; padding: 0 16px; border: 0; border-radius: 8px; font-weight: 600;
-    white-space: nowrap; cursor: pointer;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer;
   }
   .button.primary { background: var(--accent); color: var(--on-accent); }
   .button.primary:hover { background: var(--accent-hover); }
@@ -83,6 +89,24 @@
   </div>
   <div id="rows"></div>
   <div id="message" hidden></div>
+  <div id="syntaxHint" hidden></div>
+  <div id="syncLine" hidden></div>
+</div>
+
+<div id="notice" class="prompt" hidden>
+  <div class="head">
+    <h2>A change did not reach Toggl</h2>
+    <button class="close" id="noticeClose" title="Close">
+      <svg viewBox="0 0 12 12"><path d="M1.5 1.5l9 9M10.5 1.5l-9 9"/></svg>
+    </button>
+  </div>
+  <p id="noticeText"></p>
+  <div class="actions">
+    <div class="pair">
+      <button class="button primary" id="noticeOpen">Open Today</button>
+      <button class="button secondary" id="noticeOk">OK</button>
+    </div>
+  </div>
 </div>
 
 <div id="idle" class="prompt" hidden>
@@ -135,12 +159,18 @@
   let project;          // the project new entries go to: undefined = the default one, null = none
   let idle = null;      // { since, id } while the idle prompt is shown
   let reminding = null; // { minutes } while the reminder to track is shown
+  let noticing = null;  // the lines of a failed change, while that notice is shown
+  let connected = false; // the bridge has reported on the account at least once
+  let template = null;  // an earlier entry completed with Tab: its task and tags come along
 
   const activeProject = () => (project === undefined ? state.defaultProject : project);
   // The task an amount of time goes to when nothing else is typed: the running one, else the latest.
   const lastTask = () => state.current || state.todayEntries[0] || state.recent[0] || null;
+  const minuteFloor = (ms) => Math.floor(ms / 60000) * 60000;
+  const blockFor = (parsed) => Toggl.placeBlock(parsed, state.todayEntries, state.current, Date.now());
 
-  // What Enter does with the typed text: start the timer for it, or add the typed amount of time.
+  // What Enter does with the typed text: start the timer for it (since earlier, if so typed),
+  // or add the typed amount of time.
   function plan() {
     const parsed = Toggl.parseEntry(parseInput().text);
     const picked = activeProject();
@@ -149,10 +179,13 @@
       project_id: picked ? picked.id : null,
       workspace_id: picked ? picked.workspace_id : null,
     };
-    if (parsed.seconds && !parsed.description && lastTask()) entry = lastTask();
-    if (!parsed.seconds) return { kind: 'start', entry };
-    return { kind: 'add', entry, seconds: parsed.seconds,
-      start: Toggl.placeBlock(parsed, state.todayEntries, state.current, Date.now()) };
+    if (template && template.description === parsed.description && (template.project_id || null) === entry.project_id) {
+      Object.assign(entry, { task_id: template.task_id, tags: template.tags, billable: template.billable });
+    }
+    if (parsed.seconds) return { kind: 'add', entry: !parsed.description && lastTask() ? lastTask() : entry, ...blockFor(parsed) };
+    const since = Toggl.startedAt(parsed, Date.now());
+    if (since === null) return { kind: 'start', entry };
+    return { kind: 'start', entry: !parsed.description && lastTask() ? lastTask() : entry, start: minuteFloor(since) };
   }
 
   const sameTask = (a, b) =>
@@ -200,7 +233,7 @@
         rows.push({ kind: 'group', title: 'Running' }, { kind: 'running' });
       }
       if (past.length) {
-        rows.push({ kind: 'group', title: 'Previously tracked time entries' });
+        rows.push({ kind: 'group', title: 'Previously tracked time entries', keys: '↑↓ pick · Tab fill in' });
         rows.push(...past.map((entry) => ({ kind: 'recent', entry })));
       }
     }
@@ -251,6 +284,7 @@
       const title = document.createElement('h2');
       title.className = 'group';
       title.textContent = row.title;
+      if (row.keys) title.append(Object.assign(document.createElement('span'), { className: 'keys', textContent: row.keys }));
       return title;
     }
     if (row.kind === 'hint') {
@@ -262,8 +296,10 @@
       if (next.kind === 'add') {
         hint.append('Enter — add ', bold(Toggl.hoursMinutes(next.seconds)), ' to ', task,
           `, ${Toggl.timeOfDay(next.start)} – ${Toggl.timeOfDay(next.start + next.seconds * 1000)}`);
+      } else if (next.start !== undefined) {
+        hint.append('Enter — start the timer for ', task, ' as running since ', bold(Toggl.timeOfDay(next.start)));
       } else {
-        hint.append('Enter — start the timer for ', task, '. Add time without it: “469 40m”, “469 14:00-15:30”.');
+        hint.append('Enter — start the timer for ', task, '. Log time: “task 40m”, “task 14:00-15:30”. Started earlier: “task 14:00-”, “task -15m”.');
       }
       return hint;
     }
@@ -309,7 +345,7 @@
       note.className = 'note';
       const { text, query } = parseInput();
       note.textContent = query !== null ? 'No matching projects'
-        : 'No time entries yet. Type what you are working on and press Enter.';
+        : !connected ? 'Connecting to Toggl…' : 'No time entries yet. Type what you are working on and press Enter.';
       list.append(note);
     }
     rows.forEach((row, index) => list.append(rowElement(row, index)));
@@ -325,6 +361,25 @@
       slot.append(chip);
     }
     $('start').innerHTML = Toggl.ICON_PLAY;
+    renderSync();
+    const hint = $('syntaxHint');
+    const { text, query } = parseInput();
+    if (state.auth && !text && query === null && $('syncLine').hidden) {
+      hint.innerHTML = '<b>40m</b> log · <b>14:00-15:30</b> range · <b>14:00-</b> or <b>-15m</b> since · <b>@</b> project';
+      hint.hidden = false;
+    } else {
+      hint.hidden = true;
+    }
+  }
+
+  function renderSync() {
+    const status = state.auth ? Toggl.syncStatus(state, connected) : null;
+    const line = $('syncLine');
+    line.hidden = !status || status.tone !== 'warn';
+    if (line.hidden) return;
+    line.textContent = '';
+    line.append(Object.assign(document.createElement('b'), { textContent: status.title }), status.text || 'Changes are saved on this computer.');
+    line.title = `${status.title} ${status.text}`;
   }
 
   // After the input or the picked project changed: new rows, default selection, list at the top.
@@ -343,14 +398,36 @@
   function close() {
     idle = null;
     reminding = null;
+    noticing = null;
     post({ cmd: 'close' });
   }
 
-  function startTyped() {
-    const next = plan();
+  function carryOut(next) {
     if (next.kind === 'add') bridge({ op: 'add', entry: next.entry, start: next.start, seconds: next.seconds });
-    else bridge({ op: 'start', entry: next.entry });
+    else bridge(next.start === undefined ? { op: 'start', entry: next.entry } : { op: 'start', entry: next.entry, start: next.start });
+    if (next.kind === 'start' && Toggl.pausedOf(state)) Toggl.forgetPause();
     close();
+  }
+  const startTyped = () => carryOut(plan());
+
+  // An earlier task picked: a time typed beside it applies to that task, otherwise it starts.
+  function takeEntry(entry) {
+    const parsed = Toggl.parseEntry(parseInput().text);
+    const since = Toggl.startedAt(parsed, Date.now());
+    if (parsed.seconds) return carryOut({ kind: 'add', entry, ...blockFor(parsed) });
+    return carryOut(since === null ? { kind: 'start', entry } : { kind: 'start', entry, start: minuteFloor(since) });
+  }
+
+  // Tab: the picked task goes into the box with any typed time; nothing starts yet.
+  function complete(entry) {
+    const { text } = parseInput();
+    const parsed = Toggl.parseEntry(text);
+    const time = parsed.seconds || parsed.ago || parsed.since !== null ? text.slice(parsed.description.length).trim() : '';
+    $('input').value = [entry.description, time].filter(Boolean).join(' ') + (time ? '' : ' ');
+    project = entry.project_id ? state.projects.find((item) => item.id === entry.project_id)
+      || { id: entry.project_id, name: entry.project_name, color: entry.project_color, workspace_id: entry.workspace_id } : null;
+    template = entry;
+    refresh();
   }
 
   function activate(row) {
@@ -363,8 +440,7 @@
         bridge({ op: 'stop' });
         return close();
       case 'recent':
-        bridge({ op: 'start', entry: row.entry });
-        return close();
+        return takeEntry(row.entry);
       case 'project': {
         project = row.project;
         const text = parseInput().text;
@@ -378,8 +454,8 @@
   $('input').addEventListener('input', () => { $('message').hidden = true; refresh(); });
   $('start').addEventListener('click', () => { if (state.auth) startTyped(); else activate({ kind: 'login' }); });
   window.addEventListener('keydown', (event) => {
-    if (idle || reminding) {
-      if (event.key === 'Escape') close();
+    if (idle || reminding || noticing) {
+      if (event.key === 'Escape') { if (idle) keepIdle(); else if (noticing) noticeSeen(); else close(); }
       return;
     }
     const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
@@ -389,6 +465,9 @@
       render();
       const current = $('rows').children[selected];
       if (current) current.scrollIntoView({ block: 'nearest' });
+    } else if (event.key === 'Tab' && rows[selected] && rows[selected].kind === 'recent') {
+      event.preventDefault();
+      complete(rows[selected].entry);
     } else if (event.key === 'Enter' || (event.key === 'Tab' && rows[selected] && rows[selected].kind === 'project')) {
       event.preventDefault();
       if (state.auth || rows[selected]) activate(rows[selected]);
@@ -401,16 +480,16 @@
     }
   });
   window.addEventListener('contextmenu', (event) => event.preventDefault());
-  // Clicking another window dismisses quick entry; the idle prompt waits for an answer.
-  window.addEventListener('blur', () => { if (!idle && !reminding) post({ cmd: 'blur' }); });
+  // Clicking another window dismisses quick entry; the prompts wait for an answer.
+  window.addEventListener('blur', () => { if (!idle && !reminding && !noticing) post({ cmd: 'blur' }); });
 
   // Idle prompt
   function renderIdle() {
     const minutes = Math.max(1, Math.round((Date.now() - idle.since) / 60000));
-    const since = new Date(idle.since);
     const away = minutes >= 60 ? `${Math.floor(minutes / 60)} h ${minutes % 60} min` : `${minutes} min`;
+    const day = idle.since < new Date().setHours(0, 0, 0, 0) ? 'yesterday ' : '';
     $('idleText').textContent =
-      `You have been idle since ${since.getHours()}:${Toggl.pad(since.getMinutes())} (${away}), and the timer kept running.`;
+      `You have been away since ${day}${Toggl.timeOfDay(idle.since)} (${away}), and the timer kept running.`;
     const entry = $('idleEntry');
     entry.textContent = '';
     if (state.current) {
@@ -420,28 +499,44 @@
       }
     }
   }
-  const discard = (resume) => { bridge({ op: 'stopAt', id: idle.id, at: idle.since, resume }); close(); };
+  // Every way out of the idle prompt answers it; until then the shell keeps asking.
+  const keepIdle = () => { post({ cmd: 'idleDone' }); close(); };
+  const discard = (resume) => { bridge({ op: 'stopAt', id: idle.id, at: idle.since, resume }); keepIdle(); };
   $('idleResume').addEventListener('click', () => discard(true));
   $('idleStop').addEventListener('click', () => discard(false));
-  $('idleKeep').addEventListener('click', close);
-  $('idleClose').addEventListener('click', close);
+  $('idleKeep').addEventListener('click', keepIdle);
+  $('idleClose').addEventListener('click', keepIdle);
 
   // Reminder to track
   function renderRemind() {
-    const last = state.recent[0];
-    $('remindText').textContent = `You have been at the computer for ${Math.max(1, reminding.minutes)} min with no timer running.`;
+    const paused = Toggl.pausedOf(state);
+    const task = paused ? paused.entry : state.recent[0];
+    $('remind').querySelector('h2').textContent = paused ? 'Still on a break?' : 'The timer is not running';
+    $('remindText').textContent = paused
+      ? `You paused at ${Toggl.timeOfDay(paused.at)} and have been back at the computer for ${Math.max(1, reminding.minutes)} min.`
+      : `You have been at the computer for ${Math.max(1, reminding.minutes)} min with no timer running.`;
     const entry = $('remindEntry');
     entry.textContent = '';
-    if (last) {
-      entry.append(descriptionElement(last.description));
-      if (last.project_name) entry.append(Toggl.projectElement(last.project_name, last.project_color, false));
+    if (task) {
+      entry.append(descriptionElement(task.description));
+      if (task.project_name) entry.append(Toggl.projectElement(task.project_name, task.project_color, false));
     }
-    $('remindStart').textContent = last ? `Continue ${last.description || 'the last entry'}` : 'Choose what to track';
+    $('remindStart').textContent = paused ? 'Resume' : task ? `Continue ${task.description || 'the last entry'}` : 'Choose what to track';
   }
   $('remindStart').addEventListener('click', () => {
-    if (state.recent[0]) bridge({ op: 'start', entry: state.recent[0] }); else post({ cmd: 'today' });
+    if (Toggl.pausedOf(state)) Toggl.resume(state);
+    else if (state.recent[0]) bridge({ op: 'start', entry: state.recent[0] });
+    else post({ cmd: 'today' });
     close();
   });
+
+  // A change Toggl refused, when no window is open to say so.
+  function renderNotice() { $('noticeText').textContent = noticing.join('\n'); $('noticeText').style.whiteSpace = 'pre-line'; }
+  // The shell keeps the notice, and shows it again after anything that covered it, until seen.
+  const noticeSeen = () => { post({ cmd: 'noticeDone' }); close(); };
+  $('noticeOpen').addEventListener('click', () => { post({ cmd: 'today' }); noticeSeen(); });
+  $('noticeOk').addEventListener('click', noticeSeen);
+  $('noticeClose').addEventListener('click', noticeSeen);
   $('remindLater').addEventListener('click', () => post({ cmd: 'snooze', minutes: 60 }));
   $('remindTomorrow').addEventListener('click', () => {
     const now = new Date();
@@ -454,6 +549,7 @@
     $('quick').hidden = view !== 'quick';
     $('idle').hidden = view !== 'idle';
     $('remind').hidden = view !== 'remind';
+    $('notice').hidden = view !== 'notice';
     // A short entrance each time the panel comes up.
     document.body.classList.remove('entering');
     void document.body.offsetWidth;
@@ -467,11 +563,14 @@
         $('message').hidden = false;
         return;
       }
+      if (next.type === 'notice') return;
       if (next.theme) Toggl.applyTheme(next.theme);
       if (next.timeFormat) Toggl.setTimeFormat(next.timeFormat);
+      if (next.type === 'state') connected = true;
       state = { ...state, ...next };
       if (idle) return renderIdle();
       if (reminding) return renderRemind();
+      if (noticing) return;
       // New data must not move the selection under the user's hands.
       const kept = rows[selected];
       buildRows();
@@ -481,13 +580,24 @@
     },
     remind(info) {
       idle = null;
+      noticing = null;
       reminding = info;
       show('remind');
       renderRemind();
     },
+    // The refused changes not yet seen: { messages }.
+    notice(info) {
+      idle = null;
+      reminding = null;
+      noticing = info.messages;
+      show('notice');
+      renderNotice();
+    },
     open() {
       idle = null;
       reminding = null;
+      noticing = null;
+      template = null;
       project = undefined;
       $('input').value = '';
       $('message').hidden = true;
@@ -497,6 +607,7 @@
     },
     idle(info) {
       reminding = null;
+      noticing = null;
       idle = info;
       show('idle');
       renderIdle();
@@ -504,10 +615,19 @@
   };
 
   setInterval(() => {
+    if (document.hidden) return;
     if (idle) return renderIdle();
     const live = $('liveClock');
     if (live && state.current) live.textContent = Toggl.clock((Date.now() - state.current.start) / 1000);
   }, 1000);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) return;
+    if (idle) renderIdle();
+    else {
+      const live = $('liveClock');
+      if (live && state.current) live.textContent = Toggl.clock((Date.now() - state.current.start) / 1000);
+    }
+  });
   refresh();
   // Ask the shell for the theme and the timer state it already has.
   post({ cmd: 'ready' });

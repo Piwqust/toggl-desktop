@@ -10,6 +10,7 @@
 #![windows_subsystem = "windows"]
 
 mod icon;
+mod idle;
 mod placement;
 mod win;
 
@@ -24,6 +25,7 @@ use global_hotkey::{
     hotkey::{Code, HotKey, Modifiers},
     GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState,
 };
+use idle::{IdleWatch, Running};
 use placement::{MiniState, WindowState};
 use serde_json::{json, Map, Value};
 use tao::{
@@ -34,10 +36,7 @@ use tao::{
     platform::windows::{WindowBuilderExtWindows, WindowExtWindows},
     window::{Icon as WindowIcon, Window, WindowBuilder, WindowId},
 };
-use tray_icon::{
-    menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem},
-    Icon as TrayImage, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent,
-};
+use tray_icon::{Icon as TrayImage, MouseButton, MouseButtonState, Rect as TrayRect, TrayIcon, TrayIconBuilder, TrayIconEvent};
 use wry::{
     MemoryUsageLevel, NewWindowResponse, PageLoadEvent, WebContext, WebView, WebViewBuilder,
     WebViewBuilderExtWindows, WebViewExtWindows,
@@ -52,6 +51,7 @@ const PAGE_JS: &str = include_str!("ui/page.js");
 const MINI_HTML: &str = include_str!("ui/mini.html");
 const QUICK_HTML: &str = include_str!("ui/quick.html");
 const TODAY_HTML: &str = include_str!("ui/today.html");
+const TRAY_HTML: &str = include_str!("ui/tray.html");
 // Toggl's look, shared by the app's own pages: the Inter font, the theme tokens, icons and helpers.
 const SHARED_CSS: [&str; 2] = [include_str!("ui/inter.css"), include_str!("ui/toggl.css")];
 const SHARED_JS: &str = include_str!("ui/toggl.js");
@@ -65,8 +65,10 @@ const AUTH_HOSTS: [&str; 3] = ["accounts.google.com", "appleid.apple.com", "logi
 const MINI_SIZE: (f64, f64) = (380.0, 60.0);
 const QUICK_SIZE: (f64, f64) = (640.0, 440.0);
 const IDLE_PROMPT_SIZE: (f64, f64) = (440.0, 240.0);
+/// The tray icon's menu; its page reports the height it needs.
+const TRAY_SIZE: (f64, f64) = (320.0, 460.0);
 /// Wide and low by default: the day strip across the top, the list beside the timer bar.
-const TODAY_SIZE: (f64, f64) = (1240.0, 600.0);
+const TODAY_SIZE: (f64, f64) = (1240.0, 680.0);
 /// Toggl's dark background, used until the web app reports its real theme.
 const DEFAULT_BACKGROUND: (u8, u8, u8, u8) = (27, 27, 27, 255);
 
@@ -76,14 +78,22 @@ const POLL_EVERY: Duration = Duration::from_secs(30);
 const UNLOAD_SITE_AFTER: Duration = Duration::from_secs(30);
 /// The bridge answers every poll; this much silence means its page is gone (no connection).
 const BRIDGE_SILENCE_LIMIT: Duration = Duration::from_secs(90);
+/// Before the bridge has reported at all (no network at sign-in, say), its page is tried again
+/// sooner: after this long, then twice, four and eight times as long.
+const BRIDGE_FIRST_RETRY: Duration = Duration::from_secs(10);
+/// Changes given before the bridge is there are kept for it, up to this many.
+const BRIDGE_QUEUE_LIMIT: usize = 100;
+/// Refused changes listed in one notice, the latest ones.
+const NOTICE_LIMIT: usize = 4;
+/// This long between two ticks means the computer slept: everything is read again.
+const SLEPT_AFTER_MS: i64 = 60_000;
+/// A tray click counts as one on the day window when that had the focus this recently.
+const JUST_FOCUSED: Duration = Duration::from_millis(700);
 /// This long without input means the user is not at the computer: no reminder to track.
 const AWAY_RESET_SECS: u64 = 5 * 60;
-/// Input within this many seconds means the user is back at the computer.
-const BACK_WITHIN_SECS: u64 = 20;
 
 enum UserEvent {
     Tray(TrayIconEvent),
-    Menu(MenuEvent),
     Hotkey(u32),
     /// The web app's page title changed.
     Title(String),
@@ -108,21 +118,53 @@ struct Settings {
     goal_minutes: u64,
     /// Idle time that counts as being away from a running timer; 0 = no idle detection.
     idle_minutes: u64,
-    /// Time at the computer with no timer running before a reminder; 0 = no reminders.
+    /// Time at the computer with no timer running before a reminder; 0 = no reminders (the default:
+    /// the reminder is only for those who switch it on).
     remind_minutes: u64,
+    /// Whether reminders come on Saturday and Sunday too.
+    reminder_weekends: bool,
+    /// Keep the mini timer and the prompts away while something fills the screen.
+    hide_in_fullscreen: bool,
 }
 
 impl Settings {
     fn load(path: &PathBuf) -> Self {
         let saved = fs::read_to_string(path).ok().and_then(|text| serde_json::from_str::<Value>(&text).ok());
         let number = |key: &str, default: u64| saved.as_ref().and_then(|value| value[key].as_u64()).unwrap_or(default);
-        Self { goal_minutes: number("goal_minutes", 0), idle_minutes: number("idle_minutes", 5), remind_minutes: number("remind_minutes", 15) }
+        let flag = |key: &str, default: bool| saved.as_ref().and_then(|value| value[key].as_bool()).unwrap_or(default);
+        Self {
+            goal_minutes: number("goal_minutes", 0),
+            idle_minutes: number("idle_minutes", 5),
+            remind_minutes: number("remind_minutes", 0),
+            reminder_weekends: flag("reminder_weekends", false),
+            hide_in_fullscreen: flag("hide_in_fullscreen", true),
+        }
+    }
+
+    fn to_json(self) -> Value {
+        json!({
+            "goal_minutes": self.goal_minutes,
+            "idle_minutes": self.idle_minutes,
+            "remind_minutes": self.remind_minutes,
+            "reminder_weekends": self.reminder_weekends,
+            "hide_in_fullscreen": self.hide_in_fullscreen,
+        })
     }
 
     fn save(&self, path: &PathBuf) {
-        let value = json!({ "goal_minutes": self.goal_minutes, "idle_minutes": self.idle_minutes, "remind_minutes": self.remind_minutes });
-        let _ = fs::write(path, value.to_string());
+        let _ = fs::write(path, self.to_json().to_string());
     }
+}
+
+/// What the quick window is showing while it is open. The prompts wait for an answer; quick
+/// entry goes away when the user turns to something else.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum QuickMode {
+    Entry,
+    Idle,
+    Reminder,
+    /// A change Toggl refused while no window was there to say so.
+    Notice,
 }
 
 /// The running time entry, as far as the shell itself needs it.
@@ -159,27 +201,46 @@ struct App {
     _bridge_window: Window,
     bridge_view: WebView,
     bridge_heard: Instant,
+    /// The bridge's page has reported the account's state since it was (re)loaded.
+    bridge_ready: bool,
+    /// Changes given while it was not, to be handed over when it is.
+    bridge_queue: Vec<Value>,
+    /// Reloads of the bridge's page without hearing from it.
+    bridge_reloads: u32,
 
     mini: Window,
     mini_view: WebView,
     quick: Window,
     quick_view: WebView,
-    /// The quick window shows the idle prompt, which must not close when it loses focus.
-    quick_is_prompt: bool,
+    /// What the quick window shows; None while it is closed.
+    quick_open: Option<QuickMode>,
     quick_opened: Instant,
+    /// When the day window last lost the focus: a tray click takes it away just before the click
+    /// arrives.
+    today_blurred: Option<Instant>,
 
     tray: Option<TrayIcon>,
-    item_today: MenuItem,
-    item_toggle: MenuItem,
-    item_quick: MenuItem,
-    item_mini: CheckMenuItem,
-    item_open: MenuItem,
-    item_reload: MenuItem,
-    item_autostart: CheckMenuItem,
-    item_quit: MenuItem,
+    /// The tray icon's menu: a Toggl-styled panel instead of the system menu.
+    tray_menu: Window,
+    tray_view: WebView,
+    /// Where the tray icon was when the menu was opened (physical pixels), to place the menu by it.
+    tray_anchor: Option<TrayRect>,
+    /// The menu's height in logical pixels, as its page last reported.
+    tray_height: f64,
+    /// When the tray menu was opened: a loss of focus right after that is the taskbar's, not the user's.
+    tray_opened: Instant,
+    /// Today or the main window was moved or resized: where they are gets saved on the next tick.
+    placement_changed: bool,
     _hotkeys: Option<GlobalHotKeyManager>,
     hotkey_quick: u32,
     hotkey_toggle: u32,
+    /// Whether the two global shortcuts are ours: another program may hold one.
+    hotkeys_work: [bool; 2],
+    /// The mini timer is out of the way of something filling the screen.
+    mini_tucked: bool,
+    /// When the last tick ran (ms since the epoch) and the day it fell on.
+    ticked_ms: i64,
+    ticked_day: u16,
 
     autostart_name: String,
     autostart_arguments: String,
@@ -196,14 +257,24 @@ struct App {
     state: Map<String, Value>,
     signed_in: bool,
     timer: Option<Timer>,
-    /// The most recent finished entry, which "continue" would start again.
-    last_label: Option<String>,
-    tray_shows_running: bool,
+    /// What the tray icon shows now: (work going on, whole hours tracked today, goal reached).
+    tray_icon_shown: Option<(bool, u32, bool)>,
+    /// Last tooltip sent to the tray icon.
+    tray_tooltip_shown: Option<String>,
+    /// Last progress state/value and window visibility sent to the taskbar.
+    taskbar_shown: Option<(win::TaskbarProgress, u64, bool, bool)>,
+    /// The day's progress on the windows' taskbar buttons.
+    taskbar: Option<win::Taskbar>,
     title_shows_running: bool,
-    /// When the user walked away with a timer running (ms since the epoch).
-    away_since: Option<i64>,
+    /// Absences with a timer running, and the question about the latest one.
+    idle: IdleWatch,
+    /// Changes Toggl refused while the day window was away, until the user has seen them.
+    notices: Vec<Value>,
     settings: Settings,
     settings_file: PathBuf,
+    /// How the day window is laid out (pinned tasks, timeline range): whatever the page sends, kept in prefs.json.
+    prefs: Value,
+    prefs_file: PathBuf,
     /// Since when the user has been at the computer with no timer running.
     untracked_since: Option<Instant>,
     /// No reminder to track before this moment (it was snoozed, or one was just shown).
@@ -242,6 +313,7 @@ fn main() {
     let today_state_file = data_dir.join("today.txt");
     let theme_file = data_dir.join("theme.json");
     let settings_file = data_dir.join("settings.json");
+    let prefs_file = data_dir.join("prefs.json");
 
     let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
     let proxy = event_loop.create_proxy();
@@ -256,9 +328,10 @@ fn main() {
         .with_min_inner_size(LogicalSize::new(400.0, 440.0))
         .with_window_icon(WindowIcon::from_rgba(icon::render(64, true), 64, 64).ok());
     builder = match today_state {
-        Some(s) if s.is_on_screen(&monitors) => {
-            builder.with_inner_size(PhysicalSize::new(s.w, s.h)).with_position(PhysicalPosition::new(s.x, s.y))
-        }
+        Some(s) if s.is_on_screen(&monitors) => builder
+            .with_inner_size(PhysicalSize::new(s.w, s.h))
+            .with_position(PhysicalPosition::new(s.x, s.y))
+            .with_maximized(s.maximized),
         _ => builder.with_inner_size(LogicalSize::new(TODAY_SIZE.0, TODAY_SIZE.1)),
     };
     let today = builder.build(&event_loop).expect("failed to create the day window");
@@ -285,7 +358,7 @@ fn main() {
 
     // Mini timer and quick panel: small borderless windows with local pages.
     let mini_state = MiniState::load(&mini_state_file);
-    let mini = panel_window("Toggl — мини-таймер", MINI_SIZE).build(&event_loop).expect("failed to create the mini timer");
+    let mini = panel_window("Toggl — mini timer", MINI_SIZE).build(&event_loop).expect("failed to create the mini timer");
     let mini_size = mini.outer_size();
     let mini_position = mini_state
         .position
@@ -302,9 +375,11 @@ fn main() {
     if let Some((x, y)) = mini_position {
         mini.set_outer_position(PhysicalPosition::new(x, y));
     }
-    let quick = panel_window("Toggl — быстрый ввод", QUICK_SIZE).build(&event_loop).expect("failed to create the quick panel");
+    let quick = panel_window("Toggl — quick entry", QUICK_SIZE).build(&event_loop).expect("failed to create the quick panel");
+    let tray_menu = panel_window("Toggl Track", TRAY_SIZE).build(&event_loop).expect("failed to create the tray menu");
     win::round_corners(mini.hwnd());
     win::round_corners(quick.hwnd());
+    win::round_corners(tray_menu.hwnd());
     let bridge_window = WindowBuilder::new()
         .with_title("Toggl — bridge")
         .with_visible(false)
@@ -319,13 +394,14 @@ fn main() {
         let mini_view = build_panel(&mini, &mut web_context, MINI_HTML, &proxy)?;
         let quick_view = build_panel(&quick, &mut web_context, QUICK_HTML, &proxy)?;
         let today_view = build_panel(&today, &mut web_context, TODAY_HTML, &proxy)?;
-        Ok((bridge_view, mini_view, quick_view, today_view))
+        let tray_view = build_panel(&tray_menu, &mut web_context, TRAY_HTML, &proxy)?;
+        Ok((bridge_view, mini_view, quick_view, today_view, tray_view))
     });
-    let (bridge_view, mini_view, quick_view, today_view) = match views {
+    let (bridge_view, mini_view, quick_view, today_view, tray_view) = match views {
         Ok(views) => views,
         Err(error) => {
             win::message_box(&format!(
-                "Не удалось запустить WebView2: {error}\n\nУстановите Microsoft Edge WebView2 Runtime и запустите приложение снова."
+                "Couldn’t start WebView2: {error}\n\nInstall the Microsoft Edge WebView2 Runtime and start the app again."
             ));
             return;
         }
@@ -334,41 +410,17 @@ fn main() {
     let _ = bridge_view.set_memory_usage_level(MemoryUsageLevel::Low);
     let _ = quick_view.set_memory_usage_level(MemoryUsageLevel::Low);
     let _ = today_view.set_memory_usage_level(MemoryUsageLevel::Low);
+    let _ = tray_view.set_memory_usage_level(MemoryUsageLevel::Low);
 
     // Tray. Without its icon nothing could bring a hidden window back, so closing then quits.
+    // A left click shows or hides Today; a right click opens the app's own menu panel.
     let autostart_name = format!("TogglDesktop{suffix}");
-    let item_today = MenuItem::new("Сегодня", true, None);
-    let item_toggle = MenuItem::new("Таймер не идёт", false, None);
-    let item_quick = MenuItem::new("Быстрый ввод (Ctrl+Alt+Space)", true, None);
-    let item_mini = CheckMenuItem::new("Мини-таймер поверх окон", true, mini_state.visible, None);
-    let item_open = MenuItem::new("Открыть сайт Toggl", true, None);
-    let item_reload = MenuItem::new("Обновить данные", true, None);
-    let item_autostart =
-        CheckMenuItem::new("Запускать вместе с Windows", true, win::autostart_enabled(&autostart_name), None);
-    let item_quit = MenuItem::new("Выход", true, None);
     let tray = if headless {
         None
     } else {
-        let menu = Menu::new();
-        let _ = menu.append_items(&[
-            &item_today,
-            &PredefinedMenuItem::separator(),
-            &item_toggle,
-            &item_quick,
-            &PredefinedMenuItem::separator(),
-            &item_mini,
-            &item_open,
-            &item_reload,
-            &PredefinedMenuItem::separator(),
-            &item_autostart,
-            &PredefinedMenuItem::separator(),
-            &item_quit,
-        ]);
         TrayIconBuilder::new()
-            .with_menu(Box::new(menu))
-            .with_menu_on_left_click(false)
             .with_tooltip(DEFAULT_TITLE)
-            .with_icon(tray_image(false))
+            .with_icon(tray_image(false, None))
             .build()
             .ok()
     };
@@ -377,9 +429,11 @@ fn main() {
     let hotkey_quick = HotKey::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::Space);
     let hotkey_toggle = HotKey::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyS);
     let hotkeys = if headless { None } else { GlobalHotKeyManager::new().ok() };
+    let mut hotkeys_work = [headless || hotkeys.is_some(); 2];
     if let Some(manager) = &hotkeys {
-        for hotkey in [hotkey_quick, hotkey_toggle] {
+        for (hotkey, works) in [hotkey_quick, hotkey_toggle].into_iter().zip(&mut hotkeys_work) {
             if let Err(error) = manager.register(hotkey) {
+                *works = false;
                 if verbose {
                     println!("hotkey not registered: {error}");
                 }
@@ -408,24 +462,30 @@ fn main() {
         _bridge_window: bridge_window,
         bridge_view,
         bridge_heard: Instant::now(),
+        bridge_ready: false,
+        bridge_queue: Vec::new(),
+        bridge_reloads: 0,
         mini,
         mini_view,
         quick,
         quick_view,
-        quick_is_prompt: false,
+        quick_open: None,
         quick_opened: Instant::now(),
+        today_blurred: None,
         tray,
-        item_today,
-        item_toggle,
-        item_quick,
-        item_mini,
-        item_open,
-        item_reload,
-        item_autostart,
-        item_quit,
+        tray_menu,
+        tray_view,
+        tray_anchor: None,
+        tray_height: TRAY_SIZE.1,
+        tray_opened: Instant::now(),
+        placement_changed: false,
         _hotkeys: hotkeys,
         hotkey_quick: hotkey_quick.id(),
         hotkey_toggle: hotkey_toggle.id(),
+        hotkeys_work,
+        mini_tucked: false,
+        ticked_ms: now_ms(),
+        ticked_day: win::local_time().wDay,
         autostart_arguments: if profile.is_empty() { "--hidden".into() } else { format!("--hidden --profile={profile}") },
         autostart_name,
         window_state,
@@ -438,12 +498,21 @@ fn main() {
         state: Map::new(),
         signed_in: false,
         timer: None,
-        last_label: None,
-        tray_shows_running: false,
+        tray_icon_shown: None,
+        tray_tooltip_shown: None,
+        taskbar_shown: None,
+        taskbar: if headless { None } else { win::Taskbar::new() },
         title_shows_running: false,
-        away_since: None,
+        idle: IdleWatch::default(),
+        notices: Vec::new(),
         settings: Settings::load(&settings_file),
         settings_file,
+        prefs: fs::read_to_string(&prefs_file)
+            .ok()
+            .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+            .filter(Value::is_object)
+            .unwrap_or_else(|| json!({})),
+        prefs_file,
         untracked_since: None,
         remind_after: Instant::now(),
         last_poll: Instant::now(),
@@ -475,6 +544,11 @@ fn main() {
 
 impl App {
     fn on_window_event(&mut self, window_id: WindowId, event: WindowEvent) {
+        if (window_id == self.today.id() || window_id == self.main.id())
+            && matches!(event, WindowEvent::Moved(_) | WindowEvent::Resized(_))
+        {
+            self.placement_changed = true;
+        }
         if window_id == self.today.id() {
             if let WindowEvent::CloseRequested = event {
                 // With no tray icon nothing could bring the app back, so closing the day view quits.
@@ -510,15 +584,31 @@ impl App {
                 button_state: MouseButtonState::Up,
                 ..
             }) => {
-                if self.today.is_visible() && !self.today.is_minimized() {
+                // The icon hides the day window only when that is what the user was looking at;
+                // one lying behind other windows comes to the front instead.
+                let in_front = win::is_foreground(self.today.hwnd())
+                    || self.today_blurred.is_some_and(|at| at.elapsed() < JUST_FOCUSED);
+                if self.today.is_visible() && !self.today.is_minimized() && in_front {
                     self.hide_today();
                 } else {
                     self.show_today();
                 }
             }
+            UserEvent::Tray(TrayIconEvent::Click {
+                button: MouseButton::Right,
+                button_state: MouseButtonState::Up,
+                rect,
+                ..
+            }) => self.open_tray_menu(rect),
             UserEvent::Tray(_) => {}
-            UserEvent::Menu(event) => self.on_menu(event, target),
-            UserEvent::Hotkey(id) if id == self.hotkey_quick => self.open_quick(target),
+            UserEvent::Hotkey(id) if id == self.hotkey_quick => {
+                // The same shortcut puts quick entry away again.
+                if self.quick_open == Some(QuickMode::Entry) && win::is_foreground(self.quick.hwnd()) {
+                    self.close_quick();
+                } else {
+                    self.open_quick(target);
+                }
+            }
             UserEvent::Hotkey(id) if id == self.hotkey_toggle => self.bridge(json!({ "op": "toggle" })),
             UserEvent::Hotkey(_) => {}
             UserEvent::Title(title) => {
@@ -540,7 +630,7 @@ impl App {
                 }
             }
             UserEvent::Show => self.show_today(),
-            UserEvent::Bridge(raw) => self.on_bridge(&raw),
+            UserEvent::Bridge(raw) => self.on_bridge(&raw, target),
             UserEvent::Page(raw) => self.on_page(&raw),
             // Arriving in the web app proper usually means a login just succeeded.
             UserEvent::SiteLoaded(url) if host_of(&url) == APP_HOSTS[0] => self.bridge(json!({ "op": "refresh" })),
@@ -549,43 +639,12 @@ impl App {
         }
     }
 
-    fn on_menu(&mut self, event: MenuEvent, target: &EventLoopWindowTarget<UserEvent>) {
-        let id = &event.id;
-        if id == self.item_today.id() {
-            self.show_today();
-        } else if id == self.item_toggle.id() {
-            self.bridge(json!({ "op": "toggle" }));
-        } else if id == self.item_quick.id() {
-            self.open_quick(target);
-        } else if id == self.item_mini.id() {
-            self.mini_state.visible = self.item_mini.is_checked();
-            if self.mini_state.visible {
-                win::show(self.mini.hwnd(), false);
-            } else {
-                win::hide(self.mini.hwnd());
-            }
-            self.mini_state.save(&self.mini_state_file);
-            self.push_settings();
-        } else if id == self.item_open.id() {
-            self.show_main();
-        } else if id == self.item_reload.id() {
-            if let Some(site) = &self.site {
-                let _ = site.reload();
-            }
-            self.bridge(json!({ "op": "refresh" }));
-        } else if id == self.item_autostart.id() {
-            win::set_autostart(&self.autostart_name, self.item_autostart.is_checked(), &self.autostart_arguments);
-            self.item_autostart.set_checked(win::autostart_enabled(&self.autostart_name));
-            self.push_settings();
-        } else if id == self.item_quit.id() {
-            self.quit();
-        }
-    }
-
-    /// Timer state or an error from the bridge script: relay it to the panels and the tray.
-    fn on_bridge(&mut self, raw: &str) {
+    /// Timer state, sync status or an error from the bridge script: relay it to the panels and
+    /// the tray.
+    fn on_bridge(&mut self, raw: &str, target: &EventLoopWindowTarget<UserEvent>) {
         let Ok(Value::Object(fields)) = serde_json::from_str::<Value>(raw) else { return };
         self.bridge_heard = Instant::now();
+        self.bridge_reloads = 0;
         if self.verbose {
             let mut brief = fields.clone();
             for bulky in ["projects", "recent"] {
@@ -598,14 +657,36 @@ impl App {
         let message = Value::Object(fields);
         self.push_to_panels(&message);
 
-        if message["type"] == "state" {
-            self.signed_in = message["auth"].as_bool().unwrap_or(false);
-            self.timer = message.get("current").filter(|_| self.signed_in).and_then(Timer::from_json);
-            self.last_label = message["recent"].get(0).map(entry_label);
-            if let Value::Object(fields) = message {
-                self.state.extend(fields);
+        match message["type"].as_str() {
+            Some("state") => {
+                self.signed_in = message["auth"].as_bool().unwrap_or(false);
+                self.timer = message.get("current").filter(|_| self.signed_in).and_then(Timer::from_json);
+                if let Value::Object(fields) = message {
+                    self.state.extend(fields);
+                }
+                self.update_tray();
+                if !self.bridge_ready {
+                    self.bridge_ready = true;
+                    for command in std::mem::take(&mut self.bridge_queue) {
+                        self.send_to_bridge(&command);
+                    }
+                }
             }
-            self.update_tray();
+            Some("sync") => {
+                self.state.insert("sync".into(), message["sync"].clone());
+                self.update_tray();
+            }
+            // A change given up on must be heard of. The day window says so itself when it is up.
+            Some("error") if message["lost"] == true => {
+                let today_shows = self.today.is_visible() && !self.today.is_minimized();
+                if !today_shows {
+                    self.notices.push(message["message"].clone());
+                    let extra = self.notices.len().saturating_sub(NOTICE_LIMIT);
+                    self.notices.drain(..extra);
+                    self.show_notices(target);
+                }
+            }
+            _ => {}
         }
     }
 
@@ -644,11 +725,23 @@ impl App {
                     self.push_to_panels(&json!({ "theme": theme }));
                 }
                 self.push_settings();
+                self.push_to_panels(&json!({ "prefs": self.prefs }));
                 if !self.state.is_empty() {
                     self.push_to_panels(&Value::Object(self.state.clone()));
                 }
             }
             Some("settings") if message["values"].is_object() => self.apply_settings(&message["values"]),
+            // The day window's own layout choices: merged key by key and kept as they are.
+            Some("prefs") if message["values"].is_object() => {
+                if let (Some(prefs), Some(values)) = (self.prefs.as_object_mut(), message["values"].as_object()) {
+                    for (key, value) in values {
+                        prefs.insert(key.clone(), value.clone());
+                    }
+                }
+                let _ = fs::write(&self.prefs_file, self.prefs.to_string());
+                self.push_to_panels(&json!({ "prefs": self.prefs }));
+                self.update_tray(); // a pause shows in the icon's tooltip
+            }
             // "Not now": no reminder to track for this many minutes.
             Some("snooze") => {
                 let minutes = message["minutes"].as_u64().unwrap_or(60).min(24 * 60);
@@ -665,10 +758,37 @@ impl App {
             Some("hideToday") if self.tray.is_some() => self.hide_today(),
             Some("open") => self.show_main(),
             Some("close") => self.close_quick(),
+            Some("reload") => {
+                if let Some(site) = &self.site {
+                    let _ = site.reload();
+                }
+                self.bridge(json!({ "op": "refresh" }));
+            }
+            Some("quit") => self.quit(),
+            Some("closeTray") => self.close_tray_menu(),
+            // The menu lost the focus to another window: it goes away, as a menu does.
+            Some("trayBlur")
+                if self.tray_opened.elapsed() >= Duration::from_millis(600) && !win::is_foreground(self.tray_menu.hwnd()) =>
+            {
+                self.close_tray_menu()
+            }
+            Some("traySize") => {
+                if let Some(height) = message["height"].as_f64().filter(|height| (80.0..=900.0).contains(height)) {
+                    self.tray_height = height;
+                    if self.tray_menu.is_visible() {
+                        self.place_tray_menu();
+                    }
+                }
+            }
             // The page lost the keyboard focus. If this window is still the active one, the focus
             // only moved inside it (that happens while the panel opens); otherwise the user went
             // to another window and quick entry gets out of the way.
-            Some("blur") if !self.quick_is_prompt && !win::is_foreground(self.quick.hwnd()) => self.close_quick(),
+            Some("blur") if self.quick_open == Some(QuickMode::Entry) && !win::is_foreground(self.quick.hwnd()) => {
+                self.close_quick()
+            }
+            Some("idleDone") => self.idle.answered(),
+            Some("noticeDone") => self.notices.clear(),
+            Some("todayBlur") if !win::is_foreground(self.today.hwnd()) => self.today_blurred = Some(Instant::now()),
             _ => {}
         }
     }
@@ -680,36 +800,78 @@ impl App {
         let _ = self.mini_view.evaluate_script(&script);
         let _ = self.quick_view.evaluate_script(&script);
         let _ = self.today_view.evaluate_script(&script);
+        let _ = self.tray_view.evaluate_script(&script);
     }
 
-    /// Sends a command to the bridge script.
-    fn bridge(&self, command: Value) {
+    /// Gives a command to the bridge script. A change carries the moment it was given, so one that
+    /// has to wait (for the bridge, or for the network) is still made at that moment.
+    fn bridge(&mut self, mut command: Value) {
+        let changes = !matches!(command["op"].as_str(), Some("refresh" | "retry"));
+        if changes && command["issued"].is_null() {
+            command["issued"] = json!(now_ms());
+        }
+        if self.bridge_ready {
+            self.send_to_bridge(&command);
+        } else if changes {
+            if self.bridge_queue.len() < BRIDGE_QUEUE_LIMIT {
+                self.bridge_queue.push(command);
+            }
+            self.push_to_panels(&json!({ "type": "notice", "message": "Not connected to Toggl yet. Your change will be sent as soon as it is." }));
+        } else {
+            // Harmless when the page cannot take it, and it wakes a page that can.
+            self.send_to_bridge(&command);
+        }
+    }
+
+    fn send_to_bridge(&self, command: &Value) {
         let script = format!("window.__togglDesktop&&window.__togglDesktop.cmd({command})");
         let _ = self.bridge_view.evaluate_script(&script);
     }
 
     fn tick(&mut self, target: &EventLoopWindowTarget<UserEvent>) {
+        if self.placement_changed {
+            self.placement_changed = false;
+            self.save_placement();
+        }
+        // Woken from sleep, or past midnight: what is on screen may be hours or a day old.
+        let now = now_ms();
+        let day = win::local_time().wDay;
+        if now - self.ticked_ms >= SLEPT_AFTER_MS || day != self.ticked_day {
+            self.ticked_day = day;
+            self.last_poll = Instant::now();
+            self.bridge(json!({ "op": "refresh", "full": true }));
+        }
+        self.ticked_ms = now;
         if self.last_poll.elapsed() >= POLL_EVERY {
             self.last_poll = Instant::now();
             self.bridge(json!({ "op": "refresh" }));
         }
         // The bridge's page failed to load or was lost (no connection at start, for example).
-        if self.bridge_heard.elapsed() >= BRIDGE_SILENCE_LIMIT {
+        let silence = if self.bridge_ready { BRIDGE_SILENCE_LIMIT } else { BRIDGE_FIRST_RETRY * (1 << self.bridge_reloads.min(3)) };
+        if self.bridge_heard.elapsed() >= silence {
             self.bridge_heard = Instant::now();
+            self.bridge_reloads += 1;
+            self.bridge_ready = false;
             if self.verbose {
                 println!("bridge: silent, reloading its page");
             }
-            self.push_to_panels(&json!({ "type": "error", "message": "Cannot reach Toggl Track" }));
+            let sync = json!({ "problem": "offline", "retryAt": 0, "pending": self.bridge_queue.len(), "lastSync": 0 });
+            self.push_to_panels(&json!({ "type": "sync", "sync": sync }));
+            self.state.insert("sync".into(), sync);
             let _ = self.bridge_view.load_url(BRIDGE_HOST_URL);
         }
         // The window has been in the tray long enough: let go of the web app and its memory.
         if self.site.is_some() && self.site_hidden_since.is_some_and(|since| since.elapsed() >= UNLOAD_SITE_AFTER) {
             self.unload_site();
         }
+        self.watch_screen();
         self.watch_idle(target);
+        if self.quick_open.is_none() {
+            self.show_notices(target);
+        }
         self.watch_untracked(target);
         // Safety net for quick entry left open behind another window without the page noticing.
-        if !self.quick_is_prompt
+        if self.quick_open == Some(QuickMode::Entry)
             && self.quick.is_visible()
             && self.quick_opened.elapsed() > TICK
             && !win::is_foreground(self.quick.hwnd())
@@ -720,43 +882,97 @@ impl App {
             self.mini_moved = false;
             self.mini_state.save(&self.mini_state_file);
         }
-        if self.timer.is_some() {
-            self.update_tray(); // keeps the elapsed time in the tooltip current
-        }
+        // The elapsed time in the tooltip, the ring round the icon, the progress on the taskbar.
+        self.update_tray();
     }
 
     /// Notices the user leaving with a timer running and asks about that time on return.
     fn watch_idle(&mut self, target: &EventLoopWindowTarget<UserEvent>) {
-        let away_after = self.settings.idle_minutes * 60;
-        if away_after == 0 {
-            self.away_since = None;
+        let timer = self.timer.as_ref().map(|timer| Running { id: timer.id, start_ms: timer.start_ms });
+        let away_after = self.settings.idle_minutes as i64 * 60_000;
+        let came_back = self.idle.look(now_ms(), win::idle_seconds() as i64 * 1000, away_after, timer);
+        if self.idle.pending().is_none() {
+            // Its timer was stopped or changed meanwhile: nothing is left to ask.
+            if self.quick_open == Some(QuickMode::Idle) {
+                self.close_quick();
+            }
             return;
         }
-        let idle = win::idle_seconds();
-        match self.away_since {
-            None => {
-                if self.timer.is_some() && idle >= away_after {
-                    self.away_since = Some(now_ms() - idle as i64 * 1000);
-                }
+        // Ask now, or as soon as the screen and the quick window are free.
+        let free = match self.quick_open {
+            None => true,
+            Some(QuickMode::Idle) => false,
+            Some(_) => came_back,
+        };
+        if free && !self.screen_busy() {
+            self.show_idle_prompt(target, false);
+        }
+    }
+
+    /// Shows the refused changes not yet seen, once the quick window is free for them: a question
+    /// about idle time, or quick entry being typed in, comes first.
+    fn show_notices(&mut self, target: &EventLoopWindowTarget<UserEvent>) {
+        let free = matches!(self.quick_open, None | Some(QuickMode::Notice));
+        if self.notices.is_empty() || !free || self.screen_busy() {
+            return;
+        }
+        let notice = json!({ "messages": self.notices });
+        self.show_prompt(target, QuickMode::Notice, &format!("window.__ui&&window.__ui.notice({notice})"), false);
+    }
+
+    fn show_idle_prompt(&mut self, target: &EventLoopWindowTarget<UserEvent>, focus: bool) {
+        let Some(away) = self.idle.pending() else { return };
+        let prompt = json!({ "since": away.since, "id": away.timer.id });
+        if self.verbose {
+            println!("idle prompt: {prompt}");
+        }
+        self.show_prompt(target, QuickMode::Idle, &format!("window.__ui&&window.__ui.idle({prompt})"), focus);
+    }
+
+    /// Puts one of the prompts into the quick window and shows it, by default without taking the
+    /// keyboard away from what the user is doing.
+    fn show_prompt(&mut self, target: &EventLoopWindowTarget<UserEvent>, mode: QuickMode, script: &str, focus: bool) {
+        // A notice added to one already up keeps its place on screen.
+        if !(mode == QuickMode::Notice && self.quick_open == Some(QuickMode::Notice)) {
+            self.place_quick(IDLE_PROMPT_SIZE, target);
+        }
+        let _ = self.quick_view.set_memory_usage_level(MemoryUsageLevel::Normal);
+        let _ = self.quick_view.evaluate_script(script);
+        self.quick_open = Some(mode);
+        self.quick_opened = Instant::now();
+        if !self.headless {
+            win::show(self.quick.hwnd(), focus);
+            if focus {
+                self.quick.set_focus();
+                let _ = self.quick_view.focus();
             }
-            Some(since) if idle < BACK_WITHIN_SECS => {
-                self.away_since = None;
-                // Only if the same timer is still running and was started before the user left.
-                if let Some(timer) = self.timer.as_ref().filter(|timer| timer.start_ms < since) {
-                    let prompt = json!({ "since": since, "id": timer.id });
-                    if self.verbose {
-                        println!("idle prompt: {prompt}");
-                    }
-                    self.place_quick(IDLE_PROMPT_SIZE, target);
-                    let _ = self.quick_view.set_memory_usage_level(MemoryUsageLevel::Normal);
-                    let _ = self.quick_view.evaluate_script(&format!("window.__ui&&window.__ui.idle({prompt})"));
-                    self.quick_is_prompt = true;
-                    if !self.headless {
-                        win::show(self.quick.hwnd(), false);
-                    }
-                }
-            }
-            Some(_) => {}
+        }
+    }
+
+    /// Whether a prompt would land in the middle of something, so it should wait.
+    fn screen_busy(&self) -> bool {
+        match win::screen_use() {
+            win::ScreenUse::Free => false,
+            win::ScreenUse::FullScreen => self.settings.hide_in_fullscreen,
+            win::ScreenUse::Locked => true,
+        }
+    }
+
+    /// Takes the mini timer off the screen while something fills it, and puts it back after.
+    fn watch_screen(&mut self) {
+        let tuck = self.settings.hide_in_fullscreen && win::screen_use() == win::ScreenUse::FullScreen;
+        if tuck == self.mini_tucked {
+            return;
+        }
+        self.mini_tucked = tuck;
+        self.show_mini_as_set();
+    }
+
+    fn show_mini_as_set(&self) {
+        if self.mini_state.visible && !self.mini_tucked && !self.headless {
+            win::show(self.mini.hwnd(), false);
+        } else {
+            win::hide(self.mini.hwnd());
         }
     }
 
@@ -764,16 +980,28 @@ impl App {
     /// running and today's goal is not reached yet.
     fn watch_untracked(&mut self, target: &EventLoopWindowTarget<UserEvent>) {
         let remind_after = self.settings.remind_minutes * 60;
-        if remind_after == 0 || !self.signed_in || self.timer.is_some() || win::idle_seconds() >= AWAY_RESET_SECS {
+        let weekend = matches!(win::local_time().wDayOfWeek, 0 | 6);
+        if remind_after == 0
+            || !self.signed_in
+            || self.timer.is_some()
+            || self.planned_now().is_some()
+            || (weekend && !self.settings.reminder_weekends)
+            || win::idle_seconds() >= AWAY_RESET_SECS
+        {
             self.untracked_since = None;
+            // The timer is going again, here or on the phone: the reminder has nothing to say.
+            if self.quick_open == Some(QuickMode::Reminder) && (self.timer.is_some() || remind_after == 0) {
+                self.close_quick();
+            }
             return;
         }
         let since = *self.untracked_since.get_or_insert_with(Instant::now);
         let tracked = self.state.get("today").and_then(Value::as_f64).unwrap_or(0.0);
         if since.elapsed().as_secs() < remind_after
             || Instant::now() < self.remind_after
-            || self.quick.is_visible()
+            || self.quick_open.is_some()
             || tracked >= self.goal_seconds() as f64
+            || self.screen_busy()
         {
             return;
         }
@@ -784,13 +1012,7 @@ impl App {
         if self.verbose {
             println!("track reminder: {prompt}");
         }
-        self.place_quick(IDLE_PROMPT_SIZE, target);
-        let _ = self.quick_view.set_memory_usage_level(MemoryUsageLevel::Normal);
-        let _ = self.quick_view.evaluate_script(&format!("window.__ui&&window.__ui.remind({prompt})"));
-        self.quick_is_prompt = true;
-        if !self.headless {
-            win::show(self.quick.hwnd(), false);
-        }
+        self.show_prompt(target, QuickMode::Reminder, &format!("window.__ui&&window.__ui.remind({prompt})"), false);
     }
 
     /// The daily target in seconds: the user's own, else the goal from Toggl, else 7.5 hours.
@@ -801,15 +1023,15 @@ impl App {
         self.state.get("goal").and_then(Value::as_u64).filter(|goal| *goal > 0).unwrap_or(27_000)
     }
 
-    /// The settings as the pages show them, with the two that live elsewhere (mini timer, autostart).
+    /// The settings as the pages show them: the saved ones, the two that live elsewhere (mini
+    /// timer, autostart) and which global shortcuts work.
     fn push_settings(&self) {
-        self.push_to_panels(&json!({ "settings": {
-            "goal_seconds": self.settings.goal_minutes * 60,
-            "idle_minutes": self.settings.idle_minutes,
-            "remind_minutes": self.settings.remind_minutes,
-            "mini": self.mini_state.visible,
-            "autostart": win::autostart_enabled(&self.autostart_name),
-        } }));
+        let mut settings = self.settings.to_json();
+        settings["goal_seconds"] = json!(self.settings.goal_minutes * 60);
+        settings["mini"] = json!(self.mini_state.visible);
+        settings["autostart"] = json!(win::autostart_enabled(&self.autostart_name));
+        settings["hotkeys"] = json!({ "quick": self.hotkeys_work[0], "toggle": self.hotkeys_work[1] });
+        self.push_to_panels(&json!({ "settings": settings }));
     }
 
     /// Changes made on the Settings page: any subset of the settings.
@@ -824,26 +1046,32 @@ impl App {
             self.settings.remind_minutes = minutes.min(600);
             self.untracked_since = None;
         }
+        if let Some(weekends) = values["reminder_weekends"].as_bool() {
+            self.settings.reminder_weekends = weekends;
+        }
+        if let Some(hide) = values["hide_in_fullscreen"].as_bool() {
+            self.settings.hide_in_fullscreen = hide;
+            self.watch_screen();
+        }
         if let Some(visible) = values["mini"].as_bool() {
             self.mini_state.visible = visible;
-            self.item_mini.set_checked(visible);
-            if visible && !self.headless {
-                win::show(self.mini.hwnd(), false);
-            } else {
-                win::hide(self.mini.hwnd());
-            }
+            self.show_mini_as_set();
             self.mini_state.save(&self.mini_state_file);
         }
         if let Some(enabled) = values["autostart"].as_bool() {
             win::set_autostart(&self.autostart_name, enabled, &self.autostart_arguments);
-            self.item_autostart.set_checked(win::autostart_enabled(&self.autostart_name));
         }
         self.settings.save(&self.settings_file);
         self.push_settings();
     }
 
     fn open_quick(&mut self, target: &EventLoopWindowTarget<UserEvent>) {
-        self.quick_is_prompt = false;
+        // An unanswered question about idle time comes first: starting something else over it
+        // would lose the moment to cut the timer back to.
+        if self.idle.pending().is_some() {
+            return self.show_idle_prompt(target, true);
+        }
+        self.quick_open = Some(QuickMode::Entry);
         self.quick_opened = Instant::now();
         self.place_quick(QUICK_SIZE, target);
         let _ = self.quick_view.set_memory_usage_level(MemoryUsageLevel::Normal);
@@ -863,7 +1091,7 @@ impl App {
         if self.verbose {
             println!("quick: hidden");
         }
-        self.quick_is_prompt = false;
+        self.quick_open = None;
         win::hide(self.quick.hwnd());
         let _ = self.quick_view.set_memory_usage_level(MemoryUsageLevel::Low);
     }
@@ -902,7 +1130,7 @@ impl App {
     fn show_today(&mut self) {
         let _ = self.today_view.set_memory_usage_level(MemoryUsageLevel::Normal);
         let _ = self.today_view.evaluate_script("window.__ui&&window.__ui.open()");
-        self.bridge(json!({ "op": "refresh" }));
+        self.bridge(json!({ "op": "refresh", "full": true }));
         if self.headless {
             return;
         }
@@ -912,6 +1140,7 @@ impl App {
         }
         self.today.set_focus();
         let _ = self.today_view.focus();
+        self.update_tray();
     }
 
     fn hide_today(&mut self) {
@@ -1007,7 +1236,7 @@ impl App {
                 }
                 self.site = Some(site);
             }
-            Err(error) => win::message_box(&format!("Не удалось открыть Toggl: {error}")),
+            Err(error) => win::message_box(&format!("Couldn’t open Toggl: {error}")),
         }
     }
 
@@ -1021,34 +1250,151 @@ impl App {
         self.main.set_title(DEFAULT_TITLE);
     }
 
-    fn update_tray(&mut self) {
-        let (toggle_text, toggle_enabled) = match (&self.timer, &self.last_label) {
-            _ if !self.signed_in => ("Войдите в Toggl в главном окне".to_string(), false),
-            (Some(timer), _) => (format!("Остановить: {}", shorten(&timer.label, 44)), true),
-            (None, Some(last)) => (format!("Продолжить: {}", shorten(last, 44)), true),
-            (None, None) => ("Таймер не идёт".to_string(), false),
-        };
-        self.item_toggle.set_text(format!("{toggle_text}{}", if toggle_enabled { "  (Ctrl+Alt+S)" } else { "" }));
-        self.item_toggle.set_enabled(toggle_enabled);
+    /// The tray menu, opened by a right click on the icon: shown just above the icon (below it
+    /// when the taskbar is at the top), inside the screen, with the keyboard focus so that a
+    /// click elsewhere closes it.
+    fn open_tray_menu(&mut self, anchor: TrayRect) {
+        if self.headless {
+            return;
+        }
+        if self.tray_menu.is_visible() {
+            return self.close_tray_menu();
+        }
+        self.tray_anchor = Some(anchor);
+        self.tray_opened = Instant::now();
+        let _ = self.tray_view.set_memory_usage_level(MemoryUsageLevel::Normal);
+        let _ = self.tray_view.evaluate_script("window.__ui&&window.__ui.open()");
+        self.bridge(json!({ "op": "refresh" }));
+        self.place_tray_menu();
+        win::show(self.tray_menu.hwnd(), true);
+        self.tray_menu.set_focus();
+        let _ = self.tray_view.focus();
+    }
 
-        let Some(tray) = &self.tray else { return };
-        let tooltip = match &self.timer {
-            _ if !self.signed_in => format!("{DEFAULT_TITLE} — нужно войти"),
-            Some(timer) => {
-                let minutes = ((now_ms() - timer.start_ms).max(0) / 60_000) as u64;
-                format!("{}:{:02} · {}", minutes / 60, minutes % 60, shorten(&timer.label, 90))
-            }
-            None => format!("{DEFAULT_TITLE} — таймер не идёт"),
+    fn place_tray_menu(&self) {
+        let Some(anchor) = self.tray_anchor else { return };
+        let (icon_x, icon_y) = (anchor.position.x as i32, anchor.position.y as i32);
+        let (icon_w, icon_h) = (anchor.size.width as i32, anchor.size.height as i32);
+        let monitors: Vec<MonitorHandle> = self.today.available_monitors().collect();
+        let Some(monitor) = monitors
+            .iter()
+            .find(|monitor| {
+                let (origin, size) = (monitor.position(), monitor.size());
+                icon_x >= origin.x
+                    && icon_x < origin.x + size.width as i32
+                    && icon_y >= origin.y
+                    && icon_y < origin.y + size.height as i32
+            })
+            .cloned()
+            .or_else(|| self.today.primary_monitor())
+        else {
+            return;
         };
-        let _ = tray.set_tooltip(Some(tooltip));
-        let running = self.timer.is_some();
-        if running != self.tray_shows_running {
-            self.tray_shows_running = running;
-            let _ = tray.set_icon(Some(tray_image(running)));
+        let (origin, size, scale) = (monitor.position(), monitor.size(), monitor.scale_factor());
+        let width = (TRAY_SIZE.0 * scale).round() as i32;
+        let height = (self.tray_height * scale).round() as i32;
+        let gap = (8.0 * scale).round() as i32;
+        let x = (icon_x + icon_w / 2 - width / 2).clamp(origin.x + gap, origin.x + size.width as i32 - width - gap);
+        let above = icon_y - height - gap;
+        let y = if above >= origin.y + gap { above } else { icon_y + icon_h + gap };
+        let position = PhysicalPosition::new(x, y);
+        // As with the quick panel: move, size, then move again once on the target screen.
+        self.tray_menu.set_outer_position(position);
+        self.tray_menu.set_inner_size(PhysicalSize::new(width as u32, height as u32));
+        self.tray_menu.set_outer_position(position);
+    }
+
+    fn close_tray_menu(&mut self) {
+        win::hide(self.tray_menu.hwnd());
+        let _ = self.tray_view.set_memory_usage_level(MemoryUsageLevel::Low);
+    }
+
+    /// An entry made ahead of time that is going on now (started, ends later) while no timer runs,
+    /// as a meeting put in the calendar: the user is working on it.
+    fn planned_now(&self) -> Option<Timer> {
+        if !self.signed_in || self.timer.is_some() {
+            return None;
+        }
+        let now = now_ms();
+        self.state.get("todayEntries")?.as_array()?.iter().find_map(|entry| {
+            let stop = entry["stop"].as_i64()?;
+            let timer = Timer::from_json(entry)?;
+            (timer.start_ms <= now && stop > now).then_some(timer)
+        })
+    }
+
+    fn update_tray(&mut self) {
+        let planned = self.planned_now();
+        let Some(tray) = &self.tray else { return };
+        let elapsed = |start_ms: i64| {
+            let minutes = ((now_ms() - start_ms).max(0) / 60_000) as u64;
+            format!("{}:{:02}", minutes / 60, minutes % 60)
+        };
+        let mut tooltip = match (&self.timer, &planned) {
+            _ if !self.signed_in => format!("{DEFAULT_TITLE} — sign in to track"),
+            (Some(timer), _) => format!("{} · {}", elapsed(timer.start_ms), shorten(&timer.label, 80)),
+            (None, Some(entry)) => format!("{} · {} (planned)", elapsed(entry.start_ms), shorten(&entry.label, 70)),
+            (None, None) => match self.prefs["paused"]["entry"]["description"].as_str() {
+                Some(task) => format!("{DEFAULT_TITLE} — paused: {}", shorten(if task.is_empty() { NO_DESCRIPTION } else { task }, 70)),
+                None => format!("{DEFAULT_TITLE} — no timer running"),
+            },
+        };
+        if self.state.get("sync").is_some_and(|sync| sync["problem"].is_string()) {
+            tooltip.push_str(" (offline)");
+        }
+        if self.tray_tooltip_shown.as_deref() != Some(&tooltip) {
+            self.tray_tooltip_shown = Some(tooltip.clone());
+            let _ = tray.set_tooltip(Some(tooltip));
+        }
+
+        // The day: hours tracked on the tray icon, progress against the goal on the taskbar buttons.
+        let working = self.timer.is_some() || planned.is_some();
+        let share = self.day_share();
+        let done = share >= 1.0;
+        let hours = (self.tracked_today() / 3600.0).floor() as u32;
+        let shown = (working, hours, done);
+        if self.tray_icon_shown != Some(shown) {
+            self.tray_icon_shown = Some(shown);
+            let _ = tray.set_icon(Some(tray_image(working, self.signed_in.then_some((hours, done)))));
+        }
+        if let Some(taskbar) = &self.taskbar {
+            // Green while time is being tracked or once the goal is met, yellow while nothing runs.
+            let state = match () {
+                _ if !self.signed_in => win::TaskbarProgress::None,
+                _ if working || done => win::TaskbarProgress::Normal,
+                _ => win::TaskbarProgress::Paused,
+            };
+            let steps = (share.clamp(0.0, 1.0) * 1000.0).round() as u64;
+            let bar_state = (state, if state == win::TaskbarProgress::None { 0 } else { steps }, self.today.is_visible(), self.main.is_visible());
+            if self.taskbar_shown != Some(bar_state) {
+                self.taskbar_shown = Some(bar_state);
+                for window in [&self.today, &self.main] {
+                    if window.is_visible() {
+                        taskbar.set(window.hwnd(), state, share);
+                    }
+                }
+            }
         }
     }
 
-    fn quit(&mut self) {
+    /// Seconds tracked today, the running timer included. One left running overnight counts
+    /// from midnight only: it would otherwise fill the day's goal at its first second.
+    fn tracked_today(&self) -> f64 {
+        let finished = self.state.get("today").and_then(Value::as_f64).unwrap_or(0.0);
+        // The bridge's midnight: counted by the calendar, so right on a day the clocks change.
+        let midnight = self.state.get("dayStart").and_then(Value::as_i64).unwrap_or(0);
+        let running = self.timer.as_ref().map_or(0.0, |timer| (now_ms() - timer.start_ms.max(midnight)).max(0) as f64 / 1000.0);
+        finished + running
+    }
+
+    /// Today's tracked time as a share of the daily goal (more than 1 past it).
+    fn day_share(&self) -> f64 {
+        let goal = self.goal_seconds() as f64;
+        if goal > 0.0 { self.tracked_today() / goal } else { 0.0 }
+    }
+
+    /// Where Today and the main window are, kept for the next start.
+    fn save_placement(&mut self) {
         self.window_state = WindowState::capture(&self.main, self.window_state);
         if let Some(state) = self.window_state {
             state.save(&self.window_state_file);
@@ -1057,6 +1403,10 @@ impl App {
         if let Some(state) = self.today_state {
             state.save(&self.today_state_file);
         }
+    }
+
+    fn quit(&mut self) {
+        self.save_placement();
         self.mini_state.save(&self.mini_state_file);
         self.tray.take(); // removes the icon from the tray right away
         self.quitting = true;
@@ -1069,9 +1419,11 @@ impl Timer {
     }
 }
 
+const NO_DESCRIPTION: &str = "(no description)";
+
 /// "Description — Project", with a stand-in when the entry has no description.
 fn entry_label(entry: &Value) -> String {
-    let description = entry["description"].as_str().filter(|text| !text.is_empty()).unwrap_or("(без описания)");
+    let description = entry["description"].as_str().filter(|text| !text.is_empty()).unwrap_or(NO_DESCRIPTION);
     match entry["project_name"].as_str().filter(|name| !name.is_empty()) {
         Some(project) => format!("{description} — {project}"),
         None => description.to_string(),
@@ -1118,9 +1470,18 @@ fn build_panel(
     let page = html.replace("/*SHARED_CSS*/", &SHARED_CSS.concat()).replace("/*SHARED_JS*/", SHARED_JS);
     WebViewBuilder::new_with_web_context(context)
         .with_html(page)
+        // wry focuses every new webview unless told not to, and the last one built sits in a
+        // hidden window: a start in the tray would send the user's typing there. Windows that
+        // are shown take the focus themselves.
+        .with_focused(false)
         .with_background_color(DEFAULT_BACKGROUND)
         .with_default_context_menus(false)
         .with_browser_accelerator_keys(false)
+        // These pages are the app itself: nothing may replace them. Without this, a link or a
+        // file dropped onto a panel would open in its place until the app was restarted.
+        .with_navigation_handler(|url| url.starts_with("data:") || url.starts_with("about:"))
+        .with_new_window_req_handler(|_, _| NewWindowResponse::Deny)
+        .with_drag_drop_handler(|_| true)
         .with_ipc_handler(move |request| {
             let _ = proxy.send_event(UserEvent::Panel(request.into_body()));
         })
@@ -1132,6 +1493,7 @@ fn build_bridge(window: &Window, context: &mut WebContext, proxy: &EventLoopProx
     let proxy = proxy.clone();
     WebViewBuilder::new_with_web_context(context)
         .with_url(BRIDGE_HOST_URL)
+        .with_focused(false)
         .with_initialization_script(BRIDGE_JS)
         .with_ipc_handler(move |request| {
             // Timer state is accepted only from the Toggl origin itself.
@@ -1147,10 +1509,6 @@ fn forward_events(proxy: &EventLoopProxy<UserEvent>, instance: win::InstanceSign
     let tray_proxy = proxy.clone();
     TrayIconEvent::set_event_handler(Some(move |event| {
         let _ = tray_proxy.send_event(UserEvent::Tray(event));
-    }));
-    let menu_proxy = proxy.clone();
-    MenuEvent::set_event_handler(Some(move |event| {
-        let _ = menu_proxy.send_event(UserEvent::Menu(event));
     }));
     let hotkey_proxy = proxy.clone();
     GlobalHotKeyEvent::set_event_handler(Some(move |event: GlobalHotKeyEvent| {
@@ -1168,8 +1526,23 @@ fn forward_events(proxy: &EventLoopProxy<UserEvent>, instance: win::InstanceSign
     });
 }
 
-fn tray_image(running: bool) -> TrayImage {
-    TrayImage::from_rgba(icon::render(32, running), 32, 32).expect("icon size matches its buffer")
+/// The tray icon at the tray's own size: the hours tracked today on a disc (`day`: hours, goal met).
+/// Signed out: the plain logo, greyed.
+fn tray_image(running: bool, day: Option<(u32, bool)>) -> TrayImage {
+    let size = win::small_icon_size();
+    let pixels = match day {
+        Some((hours, done)) => hours_icon(size, running, hours, done),
+        None => icon::render(size, running),
+    };
+    TrayImage::from_rgba(pixels, size, size).expect("icon size matches its buffer")
+}
+
+/// A number of hours drawn on the tray disc. One digit fills most of it; two are set smaller.
+fn hours_icon(size: u32, working: bool, hours: u32, done: bool) -> Vec<u8> {
+    const SCALE: u32 = 6; // drawn this much finer, then smoothed down
+    let text = hours.min(99).to_string();
+    let em = if text.len() == 1 { 0.84 } else { 0.66 };
+    icon::render_number(size, working, done, &win::text_mask(&text, size * SCALE, em), SCALE)
 }
 
 fn now_ms() -> i64 {
@@ -1214,7 +1587,7 @@ mod tests {
         let entry = json!({ "id": 42, "start": 1_795_000_000_000_i64, "description": "Design", "project_name": "Jupiter" });
         let timer = Timer::from_json(&entry).expect("entry parses");
         assert_eq!((timer.id, timer.start_ms, timer.label.as_str()), (42, 1_795_000_000_000, "Design — Jupiter"));
-        assert_eq!(entry_label(&json!({ "description": "" })), "(без описания)");
+        assert_eq!(entry_label(&json!({ "description": "" })), "(no description)");
         assert!(Timer::from_json(&json!(null)).is_none());
     }
 
@@ -1251,5 +1624,30 @@ mod tests {
         assert_eq!(idle.len(), 32 * 32 * 4);
         assert_ne!(idle, running);
         assert_eq!(idle[3], 0, "the corner is transparent");
+    }
+
+    #[test]
+    fn the_tray_icon_shows_the_hours() {
+        let size = 20;
+        let (working, idle, done) = (hours_icon(size, true, 3, false), hours_icon(size, false, 3, false), hours_icon(size, true, 8, true));
+        assert_eq!(working.len(), (size * size * 4) as usize);
+        assert_eq!(working[3], 0, "the corner is transparent");
+        assert_ne!(hours_icon(size, true, 3, false), hours_icon(size, true, 4, false), "each hour looks different");
+        let at = |x: u32, y: u32| ((y * size + x) * 4) as usize;
+        // Near the rim: the disc's own colour, clear of the digit.
+        let rim = at(10, 1);
+        assert!(working[rim] > 200 && working[rim] > working[rim + 1], "pink while working");
+        assert_eq!(idle[rim], idle[rim + 2], "grey when nothing is tracked");
+        assert!(done[rim + 1] > done[rim], "green once the goal is met");
+        // The digit is dark ink in the middle of the disc.
+        let ink = (0..size * size).map(|i| working[(i * 4) as usize] as u32).min().unwrap();
+        assert!(ink < 90, "the number is drawn");
+        if let Ok(dir) = std::env::var("ICON_PREVIEW") {
+            for s in [16u32, 20, 24, 32] {
+                for (name, working, hours, done) in [("work", true, 3, false), ("idle", false, 5, false), ("done", true, 8, true), ("two", true, 10, true), ("zero", true, 0, false)] {
+                    std::fs::write(format!("{dir}/hours-{s}-{name}.rgba"), hours_icon(s, working, hours, done)).unwrap();
+                }
+            }
+        }
     }
 }

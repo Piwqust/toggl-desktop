@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Toggl Track</title>
+<style>
+/*SHARED_CSS*/
+  /* The tray icon's menu, drawn as a Toggl panel: the day against the goal, the timer, a few
+     tasks one click away, then the app's commands. */
+  :root { --label: color-mix(in srgb, var(--fg) 70%, var(--bg)); --line: color-mix(in srgb, var(--stroke) 80%, var(--bg)); }
+  html, body { height: auto; }
+  body { border: 1px solid var(--stroke-2); border-radius: 8px; box-sizing: border-box; overflow: hidden; animation: open 0.14s var(--ease); }
+  @keyframes open { from { opacity: 0; transform: translateY(6px); } }
+  svg { display: block; fill: currentColor; }
+  .caps { font-size: 11px; font-weight: 600; line-height: 1.16; letter-spacing: 0.4px; text-transform: uppercase; white-space: nowrap; color: var(--faint); }
+
+  .head { display: flex; align-items: center; gap: 10px; padding: 10px 14px 0; }
+  .logo { flex: none; width: 24px; height: 24px; border-radius: 50%; background: #E57BD9; display: grid; place-items: center; }
+  .logo svg { width: 14px; height: 14px; fill: #2C1338; }
+  .brand { flex: 1; font-size: 15px; font-weight: 600; }
+  .day { font-size: 12px; color: var(--faint); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .day b { color: var(--fg); font-weight: 600; }
+  .day.done b { color: var(--success); }
+  .meter { height: 4px; margin: 8px 14px 0; border-radius: 99px; background: var(--stroke); overflow: hidden; }
+  .meter i { display: block; height: 100%; border-radius: 99px; background: var(--accent); transition: width 0.6s var(--ease); }
+  .meter.done i { background: var(--success); }
+  .trouble { margin: 6px 14px 0; font-size: 12px; line-height: 1.34; color: #E0A030; }
+
+  /* The timer */
+  .timer { display: flex; align-items: center; gap: 10px; margin: 10px 8px 0; padding: 8px 6px 8px 12px; border-radius: 8px; background: color-mix(in srgb, var(--fg) 4%, var(--bg)); cursor: pointer; }
+  .timer:hover { background: var(--bg-hover); }
+  .timer.tinted { box-shadow: inset 3px 0 0 var(--work-line); }
+  .timer .what { flex: 1; min-width: 0; }
+  .timer .what b { display: block; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .timer .what b.none { color: var(--faint); font-weight: 500; }
+  .timer .what small { display: block; margin-top: 2px; font-size: 12px; min-width: 0; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .timer .what small .project { display: flex; min-width: 0; }
+  .timer .clock { flex: none; font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .timer .clock.idle { color: var(--faint); }
+
+  /* Quick start */
+  .section { padding: 6px 14px 2px; }
+  .task { display: flex; align-items: center; gap: 10px; height: 28px; margin: 0 6px; padding: 0 8px; border-radius: 8px; cursor: pointer; }
+  .task:hover, .item:hover { background: var(--bg-hover); }
+  .task .go { flex: none; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; box-shadow: inset 0 0 0 1px var(--stroke-2); color: var(--muted); }
+  .task .go svg { width: 8px; height: 10px; margin-left: 1px; }
+  .task:hover .go { background: var(--accent); color: var(--on-accent); box-shadow: none; }
+  .task .text { flex: 0 1 auto; min-width: 0; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .task .project { flex: 0 2 auto; font-size: 12px; }
+  .task .project .dot { width: 6px; height: 6px; }
+
+  /* Commands */
+  hr { margin: 4px 0; border: 0; border-top: 1px solid var(--line); }
+  .items { padding: 0 0 4px; }
+  .item { display: flex; align-items: center; gap: 12px; height: 28px; margin: 0 6px; padding: 0 8px; border-radius: 8px; cursor: pointer; white-space: nowrap; }
+  .item > svg { flex: none; width: 14px; height: 14px; color: var(--muted); }
+  .item .label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .item kbd { font: 600 11px Inter, sans-serif; color: var(--faint); padding: 2px 6px; border-radius: 4px; box-shadow: inset 0 0 0 1px var(--stroke-2); }
+  .item.quit .label { color: var(--label); }
+  .switch { flex: none; width: 30px; height: 17px; border-radius: 99px; background: var(--stroke-2); position: relative; transition: background 0.2s; }
+  .switch::after { content: ''; position: absolute; top: 2.5px; left: 3px; width: 12px; height: 12px; border-radius: 50%; background: var(--fg); transition: transform 0.2s var(--ease); }
+  .switch.on { background: var(--accent); }
+  .switch.on::after { transform: translateX(12px); background: var(--on-accent); }
+</style>
+</head>
+<body>
+<div id="panel">
+  <div class="head">
+    <div class="logo"><svg viewBox="0 0 16 16"><path d="M7 1h2v7H7V1Zm3.5 1.4a6 6 0 1 1-5 0v2.3a4 4 0 1 0 5 0V2.4Z"/></svg></div>
+    <div class="brand">Toggl Track</div>
+    <div class="day" id="day"></div>
+  </div>
+  <div class="meter" id="meter"><i id="fill" style="width:0"></i></div>
+  <div class="trouble" id="trouble" hidden></div>
+  <div class="timer work-tint" id="timer">
+    <div class="what"><b id="title"></b><small id="sub"></small></div>
+    <span class="clock" id="clock">0:00:00</span>
+    <button class="pause-button" id="pause" hidden title="Pause"></button>
+    <button class="timer-button" id="action"></button>
+  </div>
+  <div id="quick"></div>
+  <hr>
+  <div class="items" id="items"></div>
+</div>
+<script>
+/*SHARED_JS*/
+  const $ = (id) => document.getElementById(id);
+  const { post, clock, hoursMinutes } = Toggl;
+  const ICON = {
+    play: '<svg viewBox="0 0 12 16"><path d="M1.5 2.2v11.6L11 8z"/></svg>',
+    today: '<svg viewBox="0 0 18 18"><path d="M8.001 8.948L8 9c0 .556.448 1 1 1h3c.556 0 1-.448 1-1 0-.556-.448-1-1-1h-2V4.003a1 1 0 10-2 0v4.894l.001.051zM9 18A9 9 0 109 0a9 9 0 000 18z" fill-rule="evenodd"/></svg>',
+    quick: '<svg viewBox="0 0 16 16"><path d="M9.5 0 2 9.2h5L5.8 16 14 6.4H8.9L9.5 0Z"/></svg>',
+    mini: '<svg viewBox="0 0 16 16"><path fill-rule="evenodd" d="M1 4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V4Zm2 0v8h10V4H3Zm4.5 3.5h4v3h-4v-3Z"/></svg>',
+    power: '<svg viewBox="0 0 16 16"><path d="M7 1h2v7H7V1Zm3.5 1.4a6 6 0 1 1-5 0v2.3a4 4 0 1 0 5 0V2.4Z"/></svg>',
+    site: '<svg viewBox="0 0 14 14"><path d="M8 1h5v5h-1.6V3.73L6.56 8.57 5.43 7.44l4.84-4.84H8V1zM2.6 2.6H6v1.6H2.6v7.2h7.2V8h1.6v3.4a1.6 1.6 0 0 1-1.6 1.6H2.6A1.6 1.6 0 0 1 1 11.4V4.2a1.6 1.6 0 0 1 1.6-1.6z"/></svg>',
+    refresh: '<svg viewBox="0 0 16 16"><path d="M13.7 2.3v4.2H9.5l1.6-1.6A4.6 4.6 0 1 0 12.6 9h1.9A6.5 6.5 0 1 1 12.5 3.6l1.2-1.3Z"/></svg>',
+    quit: '<svg viewBox="0 0 16 16"><path d="M6 1h7a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H6v-2h7V3H6V1Zm1.3 3.3L11 8l-3.7 3.7-1.4-1.4L7.2 9H1V7h6.2L5.9 5.7l1.4-1.4Z"/></svg>',
+  };
+  const el = (tag, className, text) => { const node = document.createElement(tag); if (className) node.className = className; if (text != null) node.textContent = text; return node; };
+
+  let state = { auth: true, current: null, today: 0, goal: null, settings: null, recent: [] };
+  let shown = '';
+  let reported = 0;
+  let connected = false; // the bridge has reported on the account at least once
+
+  // The running timer, or an entry planned ahead that is going on now.
+  const running = () => Toggl.activeEntry(state);
+  // Goes somewhere else, so the menu goes away. Starting, stopping and switches leave it open.
+  const act = (message) => { post(message); post({ cmd: 'closeTray' }); };
+
+  function render() {
+    const current = running();
+    const last = state.recent[0];
+    const settings = state.settings || {};
+    const paused = current ? null : Toggl.pausedOf(state);
+    const key = JSON.stringify([state.auth, current && [current.id, current.description, current.project_name, current.project_color, current.stop], paused && paused.at, state.recent.slice(0, 5).map((entry) => [entry.description, entry.project_id, entry.project_color]), settings.mini, settings.autostart]);
+    if (key !== shown) {
+      shown = key;
+      // The timer: the running entry, or the last one ready to continue.
+      const title = $('title'), sub = $('sub');
+      sub.textContent = '';
+      title.className = '';
+      if (!state.auth) { title.textContent = 'Log in to Toggl Track'; sub.textContent = 'Opens the website to sign in'; }
+      else if (current) {
+        title.textContent = current.description || 'Add description';
+        if (current.stop) sub.textContent = `Until ${Toggl.timeOfDay(current.stop)}${current.project_name ? ' · ' + current.project_name : ''}`;
+        else if (current.project_name) sub.append(Toggl.projectElement(current.project_name, current.project_color, false)); else sub.textContent = 'No project';
+      } else if (paused) {
+        title.textContent = paused.entry.description || 'No description';
+        sub.textContent = `Paused at ${Toggl.timeOfDay(paused.at)}${paused.entry.project_name ? ' · ' + paused.entry.project_name : ''}`;
+      } else if (last) {
+        title.textContent = 'No timer running';
+        title.className = 'none';
+        sub.textContent = `Continue: ${last.description || 'No description'}${last.project_name ? ' · ' + last.project_name : ''}`;
+      } else { title.textContent = 'No timer running'; title.className = 'none'; sub.textContent = 'Open Today to start one'; }
+      $('action').innerHTML = current ? Toggl.ICON_STOP : Toggl.ICON_PLAY;
+      $('action').classList.toggle('stop', !!current);
+      Toggl.tintWith($('timer'), current);
+      $('pause').innerHTML = Toggl.ICON_PAUSE;
+      $('pause').hidden = !current;
+      $('action').title = paused ? 'Resume the paused task' : current && current.stop ? 'End it now (Ctrl+Alt+S)' : current ? 'Stop timer (Ctrl+Alt+S)' : last ? 'Continue the last task (Ctrl+Alt+S)' : 'Start timer';
+      $('action').hidden = state.auth && !current && !last;
+
+      // A few tasks to start, the running one left out.
+      const quick = $('quick');
+      quick.textContent = '';
+      const tasks = state.auth ? state.recent.filter((entry) => !(current && entry.description === current.description && entry.project_id === current.project_id)).slice(0, 4) : [];
+      if (tasks.length) {
+        quick.append(el('div', 'section caps', 'Quick start'));
+        for (const entry of tasks) {
+          const row = el('div', 'task');
+          const go = el('span', 'go');
+          go.innerHTML = ICON.play;
+          row.append(go, el('span', 'text', entry.description || 'No description'));
+          if (entry.project_name) row.append(Toggl.projectElement(entry.project_name, entry.project_color, false));
+          row.title = `Start: ${entry.description || 'no description'}`;
+          row.addEventListener('click', () => post({ cmd: 'bridge', payload: { op: 'start', entry } }));
+          quick.append(row);
+        }
+      }
+
+      // The commands.
+      const items = $('items');
+      items.textContent = '';
+      const item = (svg, label, onClick, extra, className) => {
+        const row = el('div', 'item' + (className ? ' ' + className : ''));
+        row.innerHTML = svg;
+        row.append(el('span', 'label', label));
+        if (extra) row.append(extra);
+        row.addEventListener('click', onClick);
+        items.append(row);
+        return row;
+      };
+      const kbd = (text) => el('kbd', '', text);
+      const toggle = (on) => el('span', 'switch' + (on ? ' on' : ''));
+      item(ICON.today, 'Open Today', () => act({ cmd: 'today' }));
+      item(ICON.quick, 'Quick entry', () => act({ cmd: 'quick' }), kbd('Ctrl+Alt+Space'));
+      item(ICON.mini, 'Mini timer', () => post({ cmd: 'settings', values: { mini: !settings.mini } }), toggle(!!settings.mini));
+      item(ICON.power, 'Start with Windows', () => post({ cmd: 'settings', values: { autostart: !settings.autostart } }), toggle(!!settings.autostart));
+      item(ICON.site, 'Open Toggl website', () => act({ cmd: 'open' }));
+      item(ICON.refresh, 'Refresh', () => post({ cmd: 'reload' }));
+      items.append(el('hr'));
+      item(ICON.quit, 'Quit', () => post({ cmd: 'quit' }), null, 'quit');
+    }
+    const status = state.auth ? Toggl.syncStatus(state, connected) : null;
+    $('trouble').hidden = !status;
+    if (status) {
+      $('trouble').textContent = `${status.title} ${status.text}`;
+      $('trouble').title = $('trouble').textContent;
+    }
+    tick();
+    // The window takes the height of what is in it.
+    const height = Math.ceil($('panel').getBoundingClientRect().height) + 2;
+    if (height !== reported) { reported = height; post({ cmd: 'traySize', height }); }
+  }
+
+  function tick() {
+    const current = running();
+    const paused = current ? null : Toggl.pausedOf(state);
+    $('clock').textContent = clock(current ? (Date.now() - current.start) / 1000 : paused ? (Date.now() - paused.at) / 1000 : 0);
+    $('clock').classList.toggle('idle', !current);
+    const goal = Toggl.goalOf(state);
+    // A planned entry is in today's total already; only a running timer adds to it, and one left
+    // running overnight from midnight only.
+    const tracked = state.today + (current && !current.stop ? Math.max(0, (Date.now() - Math.max(current.start, new Date().setHours(0, 0, 0, 0))) / 1000) : 0);
+    const day = $('day');
+    day.textContent = '';
+    day.append(el('b', '', hoursMinutes(tracked)), ` / ${hoursMinutes(goal)}`);
+    day.classList.toggle('done', tracked >= goal);
+    day.title = state.auth ? `Today: ${hoursMinutes(tracked)} of the ${hoursMinutes(goal)} goal` : '';
+    $('fill').style.width = `${state.auth ? Math.min(100, (tracked / goal) * 100) : 0}%`;
+    $('meter').classList.toggle('done', tracked >= goal);
+  }
+
+  $('action').addEventListener('click', (event) => {
+    event.stopPropagation();
+    if (!state.auth) return act({ cmd: 'open' });
+    if (!running() && Toggl.pausedOf(state)) return Toggl.resume(state);
+    post({ cmd: 'bridge', payload: { op: 'toggle' } });
+  });
+  $('pause').addEventListener('click', (event) => { event.stopPropagation(); Toggl.pause(state); });
+  $('timer').addEventListener('click', () => act(state.auth ? { cmd: 'today' } : { cmd: 'open' }));
+  window.addEventListener('keydown', (event) => { if (event.key === 'Escape') post({ cmd: 'closeTray' }); });
+  window.addEventListener('blur', () => post({ cmd: 'trayBlur' }));
+  window.addEventListener('contextmenu', (event) => event.preventDefault());
+
+  window.__ui = {
+    setState(next) {
+      if (next.type === 'error' || next.type === 'notice') return;
+      if (next.theme) { Toggl.applyTheme(next.theme); shown = ''; }
+      if (next.timeFormat) Toggl.setTimeFormat(next.timeFormat);
+      if (next.type === 'state') connected = true;
+      state = { ...state, ...next };
+      render();
+    },
+    open() { shown = ''; render(); },
+  };
+
+  setInterval(() => { if (!document.hidden) tick(); }, 1000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) tick(); });
+  render();
+  post({ cmd: 'ready' });
+</script>
+</body>
+</html>

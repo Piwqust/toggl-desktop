@@ -12,6 +12,8 @@
   .title.placeholder { font-weight: 500; color: var(--faint); }
   .sub { font-size: 12px; line-height: 1.34; min-width: 0; display: flex; }
   .sub.error { color: var(--error); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; }
+  .sub.warn { color: #E0A030; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; }
+  .sub.quiet { color: var(--faint); }
   .clocks { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
   .duration { font-size: 16px; line-height: 1.25; }
   .daily { font-size: 12px; line-height: 1.34; color: var(--faint); font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -25,7 +27,7 @@
 </style>
 </head>
 <body>
-<div class="bar" id="bar">
+<div class="bar work-tint" id="bar">
   <div class="text" id="text">
     <div class="title" id="title"></div>
     <div class="sub" id="sub" hidden></div>
@@ -34,6 +36,7 @@
     <span class="duration" id="time"></span>
     <span class="daily" id="daily"></span>
   </div>
+  <button class="pause-button" id="pause" hidden title="Pause"></button>
   <button class="timer-button" id="action"></button>
 </div>
 <div class="meter" id="meter"><i id="fill" style="width:0"></i></div>
@@ -46,31 +49,47 @@
   let error = null;
   let errorTimer = 0;
   let shown = '';
+  let connected = false; // the bridge has reported on the account at least once
 
   // Rebuilds the static parts only when they change; the clocks tick every second.
   function render() {
-    const { auth, current, today, recent } = state;
+    const { auth, today, recent } = state;
+    // The running timer, or an entry planned ahead that is going on now.
+    const current = Toggl.activeEntry(state);
     const running = auth && current;
+    const planned = running && current.stop ? current : null;
+    const paused = running ? null : Toggl.pausedOf(state);
     const elapsed = running ? Math.max(0, (Date.now() - current.start) / 1000) : 0;
+    const status = auth ? Toggl.syncStatus(state, connected) : null;
+    const trouble = status && status.tone === 'warn' ? `${status.short}${state.sync.pending ? ` · ${state.sync.pending} to sync` : ''}` : '';
 
-    const key = JSON.stringify([auth, running && [current.id, current.description, current.project_name, current.project_color], error, recent[0] && recent[0].description]);
+    const key = JSON.stringify([auth, connected, trouble, running && [current.id, current.description, current.project_name, current.project_color, current.stop], paused && paused.at, error, recent[0] && recent[0].description]);
     if (key !== shown) {
       shown = key;
       const title = $('title');
-      title.textContent = !auth ? 'Log in to Toggl Track' : running ? current.description || 'Add description' : 'What are you working on?';
-      title.classList.toggle('placeholder', !running || !current.description);
+      title.textContent = !auth ? 'Log in to Toggl Track' : running ? current.description || 'Add description' : paused ? paused.entry.description || 'No description' : !connected && !trouble ? 'Connecting to Toggl…' : 'What are you working on?';
+      title.classList.toggle('placeholder', paused ? false : !running || !current.description);
 
       const sub = $('sub');
       sub.textContent = '';
       sub.classList.toggle('error', !!error);
+      sub.classList.toggle('warn', !error && !!trouble);
       if (error) sub.textContent = error;
+      else if (trouble) sub.textContent = trouble;
       else if (running && current.project_name) sub.append(Toggl.projectElement(current.project_name, current.project_color, false));
+      else if (paused) sub.textContent = `Paused at ${Toggl.timeOfDay(paused.at)}`;
       sub.hidden = !sub.childNodes.length;
+      sub.title = error || (trouble && `${status.title} ${status.text}`) || '';
 
+      Toggl.tintWith($('bar'), running ? current : null);
       const action = $('action');
       action.innerHTML = running ? Toggl.ICON_STOP : Toggl.ICON_PLAY;
       action.classList.toggle('stop', !!running);
+      $('pause').innerHTML = Toggl.ICON_PAUSE;
+      $('pause').hidden = !running;
       action.title = !auth ? 'Open Toggl Track'
+        : paused ? `Resume: ${paused.entry.description || 'no description'}`
+        : planned ? `End now instead of at ${Toggl.timeOfDay(planned.stop)} (Ctrl+Alt+S)`
         : running ? 'Stop timer (Ctrl+Alt+S)'
         : recent[0] ? `Continue: ${recent[0].description || 'no description'} (Ctrl+Alt+S)`
         : 'Start timer';
@@ -79,15 +98,19 @@
 
     // The day: tracked of the goal, as figures and as the line along the bottom edge.
     const goal = Toggl.goalOf(state);
-    const tracked = today + elapsed;
+    // A planned entry is in today's total already; only a running timer adds to it, and one left
+    // running overnight from midnight only.
+    const sinceMidnight = running ? Math.max(0, (Date.now() - Math.max(current.start, new Date().setHours(0, 0, 0, 0))) / 1000) : 0;
+    const tracked = today + (planned ? 0 : sinceMidnight);
     const left = goal - tracked;
-    $('time').textContent = running ? Toggl.clock(elapsed) : '';
+    $('time').textContent = running ? Toggl.clock(elapsed) : paused ? Toggl.clock((Date.now() - paused.at) / 1000) : '';
+    $('time').style.color = paused ? 'var(--faint)' : '';
     const daily = $('daily');
     daily.hidden = !auth;
     daily.textContent = `${hoursMinutes(tracked)} / ${hoursMinutes(goal)}`;
     daily.title = left > 0 ? `${hoursMinutes(left + 59)} left today` : 'Daily goal reached';
     daily.classList.toggle('done', left <= 0);
-    daily.classList.toggle('alone', !running);
+    daily.classList.toggle('alone', !running && !paused);
     $('meter').hidden = !auth;
     $('meter').classList.toggle('done', left <= 0);
     $('fill').style.width = `${Math.min(100, (tracked / goal) * 100).toFixed(2)}%`;
@@ -95,10 +118,14 @@
 
   $('action').addEventListener('click', () => {
     if (!state.auth) post({ cmd: 'open' });
+    else if (!Toggl.activeEntry(state) && Toggl.pausedOf(state)) Toggl.resume(state);
     else if (state.current) post({ cmd: 'bridge', payload: { op: 'stop' } });
+    else if (Toggl.activeEntry(state)) post({ cmd: 'bridge', payload: { op: 'endNow', id: Toggl.activeEntry(state).id } });
     else if (state.recent[0]) post({ cmd: 'bridge', payload: { op: 'start', entry: state.recent[0] } });
     else post({ cmd: 'today' });
   });
+
+  $('pause').addEventListener('click', () => Toggl.pause(state));
 
   // Anywhere but the button: a press that moves drags the window, a plain click opens the day.
   let pressed = null;
@@ -123,16 +150,18 @@
       if (next.type === 'error') {
         error = next.message;
         clearTimeout(errorTimer);
-        errorTimer = setTimeout(() => { error = null; render(); }, 8000);
-      } else {
+        errorTimer = setTimeout(() => { error = null; render(); }, next.lost ? 30000 : 8000);
+      } else if (next.type !== 'notice') {
         if (next.theme) { Toggl.applyTheme(next.theme); shown = ''; }
         if (next.timeFormat) Toggl.setTimeFormat(next.timeFormat);
+        if (next.type === 'state') connected = true;
         state = { ...state, ...next };
       }
       render();
     },
   };
-  setInterval(render, 1000);
+  setInterval(() => { if (!document.hidden) render(); }, 1000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) render(); });
   render();
   // Ask the shell for the theme and the timer state it already has.
   post({ cmd: 'ready' });
