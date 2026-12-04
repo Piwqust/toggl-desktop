@@ -9,6 +9,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import http from 'node:http';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -23,8 +24,9 @@ const PROFILE = `e2e-${process.pid}`;
 const dataDir = path.join(process.env.LOCALAPPDATA || '', `toggl-desktop-${PROFILE}`);
 
 test('the built app: windows load, talk to each other, and sync', { skip: !exe ? 'set TOGGL_EXE to run it' : !fs.existsSync(exe) && `no exe at ${exe}`, timeout: 90000 }, async () => {
-  const child = spawn(exe, ['--headless', '--verbose', `--profile=${PROFILE}`], {
-    env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${PORT}` },
+  // The port goes in through the app's own flag: WebView2 ignores WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS
+  // on GitHub's Windows runners.
+  const child = spawn(exe, ['--headless', '--verbose', `--profile=${PROFILE}`, `--remote-debugging-port=${PORT}`], {
     windowsHide: true,
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -77,10 +79,21 @@ test('the built app: windows load, talk to each other, and sync', { skip: !exe ?
     await until(() => fake.running() && fake.running().description === 'Started in quick entry', 'the POST');
     await until(() => mini.evaluate(() => document.getElementById('title').textContent === 'Started in quick entry'), 'the mini timer');
 
-    // Nothing may replace the app's own pages.
-    await today.evaluate(() => { location.href = 'https://example.com/'; });
-    await sleep(1500);
-    assert.equal(await today.title(), 'Today', 'navigation away is blocked');
+    // Nothing may replace the app's own pages. The target is a server of the test's own, so a page
+    // that got away would load at once, with no DNS or internet in the way. The check asks the page
+    // itself: while the shell cancels a navigation, Playwright's page.title() can still report the
+    // pending one ('' or "Loading <url>") for as long as the host takes to answer.
+    // (WebView2 still sends the cancelled page's GET; only the page swap is blocked.)
+    const away = http.createServer((request, response) => response.end('<title>Escaped</title>'));
+    await new Promise((resolve) => away.listen(0, '127.0.0.1', resolve));
+    try {
+      await today.evaluate((url) => { location.href = url; }, `http://127.0.0.1:${away.address().port}/`);
+      await sleep(1500);
+      const state = await today.evaluate(() => ({ title: document.title, ui: !!window.__ui }));
+      assert.deepEqual(state, { title: 'Today', ui: true }, 'navigation away is blocked');
+    } finally {
+      away.close();
+    }
 
     // Nothing in any page failed on the way.
     await today.click('[data-page="today"]');
