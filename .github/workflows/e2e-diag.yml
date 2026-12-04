@@ -1,0 +1,51 @@
+name: E2E diag (temporary)
+
+on:
+  push:
+    branches: [claude/dreamy-margulis-bc598a]
+
+jobs:
+  diag:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('Cargo.lock', 'Cargo.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-
+      - run: cargo build --locked
+      - name: Diagnose
+        shell: pwsh
+        run: |
+          whoami; [Environment]::OSVersion.VersionString
+          "--- WebView2 runtime"
+          foreach ($k in 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}','HKCU:\SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}') { if (Test-Path $k) { "$k = $((Get-ItemProperty $k).pv)" } else { "$k missing" } }
+          Get-ChildItem 'C:\Program Files (x86)\Microsoft\EdgeWebView\Application' -ErrorAction SilentlyContinue | Select-Object Name
+          "--- Edge policies"
+          foreach ($k in 'HKLM:\SOFTWARE\Policies\Microsoft\Edge','HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2','HKCU:\SOFTWARE\Policies\Microsoft\Edge','HKCU:\SOFTWARE\Policies\Microsoft\Edge\WebView2','HKLM:\SOFTWARE\WOW6432Node\Policies\Microsoft\Edge') { if (Test-Path $k) { "[$k]"; Get-ItemProperty $k | Format-List | Out-String; Get-ChildItem $k -Recurse -ErrorAction SilentlyContinue | ForEach-Object { "  sub: $($_.Name)"; $_ | Get-ItemProperty | Format-List | Out-String } } else { "$k missing" } }
+          "--- env"
+          Get-ChildItem env: | Where-Object Name -match 'WEBVIEW|EDGE' | Format-Table -AutoSize | Out-String
+          "--- launch"
+          $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--remote-debugging-port=9333'
+          $p = Start-Process target\debug\toggl-desktop.exe -ArgumentList '--headless','--verbose','--profile=diag' -PassThru -WindowStyle Hidden -RedirectStandardOutput out.txt -RedirectStandardError err.txt
+          Start-Sleep 20
+          "--- processes"
+          Get-CimInstance Win32_Process | Where-Object Name -match 'msedgewebview2|toggl' | ForEach-Object { "$($_.ProcessId) $($_.ParentProcessId) $($_.CommandLine)" }
+          "--- listening"
+          $ids = (Get-CimInstance Win32_Process | Where-Object Name -match 'msedgewebview2').ProcessId
+          Get-NetTCPConnection -State Listen | Where-Object { $ids -contains $_.OwningProcess -or $_.LocalPort -eq 9333 } | Format-Table LocalAddress,LocalPort,OwningProcess | Out-String
+          "--- DevToolsActivePort"
+          Get-ChildItem "$env:LOCALAPPDATA\toggl-desktop-diag" -Recurse -Filter DevToolsActivePort -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName; Get-Content $_.FullName }
+          "--- curl"
+          curl.exe -s -m 5 http://127.0.0.1:9333/json/version; "exit $LASTEXITCODE"
+          curl.exe -s -m 5 "http://[::1]:9333/json/version"; "exit $LASTEXITCODE"
+          "--- app out"; Get-Content out.txt -ErrorAction SilentlyContinue; Get-Content err.txt -ErrorAction SilentlyContinue
+          Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+          "--- webview debug log"
+          Get-ChildItem "$env:LOCALAPPDATA\toggl-desktop-diag\webview" -ErrorAction SilentlyContinue | Select-Object Name
