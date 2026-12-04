@@ -2,6 +2,29 @@
 
 All notable changes to **Toggl Desktop** are documented in this file.
 
+## [1.1.0] - 2026-12-04
+
+### Changed
+- **The time entry popup is rebuilt.**
+  - The head says what you are editing: a time entry, a new entry, or the running timer.
+  - Start, End and Duration each have a label.
+  - The start's day sits under Start, with arrows and a date picker. A different end day shows under End.
+  - "Length" presets and "Snap" buttons are named (`Start at 11:15`, `End at 14:00`).
+  - A running timer gets **Stop now**.
+  - The foot holds Delete, Cancel and Save, with a note that Enter saves and Esc cancels.
+  - An entry being edited no longer opens with its whole name selected.
+
+### Fixed
+- **Entries over midnight** now show on both days: on the Today timeline, in the day's list (`23:00⁻¹ – 01:30` / `23:00 – 01:30⁺¹`) and in the Calendar, cut at midnight. Each day counts only its own hours, in every window and in the tray. History still lists an entry once, on the day it began, as Toggl does. A timer left running since yesterday also shows on yesterday's timeline. A night's work can be moved without being pulled back inside one day. The sleep after it is no longer shown as untracked.
+- **A running timer can be changed where it is drawn, without stopping it first.** Dragging the block moves its start and the timer keeps running. Dragging its right edge back stops it at that time, and Undo sets it running again.
+- **Typing an earlier start for the task already running** (`task -15m`, `14:00-`) now moves that timer's start. Before, it started a copy that counted the same minutes twice.
+- **Another task backdated past the running timer's start** replaces that timer, with Undo.
+- **A start time later today** (`16:00-` typed at 15:20) is refused. Before, it started a timer that had supposedly run since yesterday.
+- **A timer started on another device** now ends a pause, even when its start was set to before the pause.
+- **"A" (add time)** with a timer running since the night opens a stretch that can be saved.
+- **Time planned for later today** no longer counts as tracked toward the goal, "Left" and "Done at" until it happens.
+- **The duration field** reads a bare number over 99 as hours and minutes (`130` is 1:30), as Toggl does.
+
 ## [1.0.0] - 2026-12-02
 
 Initial public release of the rebuilt native Rust + WebView2 desktop client for Toggl Track on Windows.

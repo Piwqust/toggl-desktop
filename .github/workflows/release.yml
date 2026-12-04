@@ -35,7 +35,7 @@ jobs:
           npx playwright install chromium
 
       - name: Run UI & Sync tests
-        run: node --test --test-concurrency=1 tests/ui/sync.test.mjs tests/ui/ui.test.mjs
+        run: node --test --test-concurrency=1 tests/ui/sync.test.mjs tests/ui/ui.test.mjs tests/ui/timeline.test.mjs
 
       - name: Build release binary
         run: cargo build --release --locked

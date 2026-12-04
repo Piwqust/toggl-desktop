@@ -196,14 +196,18 @@ const Toggl = (() => {
     return { description: value, seconds: 0, range: null, since: null, ago: 0 };
   }
 
-  /** When a timer typed with "14:00-" or "-15m" started; null for a plain start. */
+  /** When a timer typed with "14:00-" or "-15m" started; null for a plain start, NaN for a time
+      that is still to come (a timer cannot start later than now). */
   function startedAt(parsed, now) {
     if (parsed.ago) return now - parsed.ago * 1000;
     if (parsed.since === null) return null;
     const today = new Date(now).setHours(0, 0, 0, 0);
     const at = atMinutes(today, parsed.since);
-    // A time still to come today was meant for last night.
-    return at <= now ? at : atMinutes(today, parsed.since - 24 * 60);
+    if (at <= now + 60000) return Math.min(at, now);
+    // A time still to come today was meant for last night ("23:30-" typed at 00:10), but only for
+    // a night's length: "16:00-" typed at 15:20 is not a timer that has run for a day.
+    const night = atMinutes(today, parsed.since - 24 * 60);
+    return now - night <= OVERNIGHT_LIMIT * 60000 ? night : NaN;
   }
 
   // Where an added block goes on a day's timeline: { start (ms), seconds }. A range goes exactly
@@ -241,9 +245,13 @@ const Toggl = (() => {
     if (!state.auth) return null;
     const paused = pausedOf(state);
     const after = paused ? paused.at : -Infinity;
-    if (state.current && state.current.start > after) return state.current;
+    if (state.current && !(paused && isPausedTimer(state.current, paused))) return state.current;
     return (state.todayEntries || []).find((entry) => entry.stop && entry.start <= now && entry.stop > now && entry.start > after) || null;
   }
+  // The timer the pause is stopping, while its stop is still on the way. Any other running timer,
+  // started here, on the website or on the phone, and however far back its start was set, is new
+  // work and ends the pause. (A pause saved before ids were kept goes by the start time.)
+  const isPausedTimer = (current, paused) => (paused.id !== undefined ? current.id === paused.id : current.start <= paused.at);
 
   // A pause: Toggl has none, so pausing stops the entry and remembers its task, and resuming starts
   // the same task again; the break stays untracked. Kept by the shell in prefs.json, shared by all
@@ -251,7 +259,7 @@ const Toggl = (() => {
   function pausedOf(state) {
     const paused = state.prefs && state.prefs.paused;
     if (!state.auth || !paused || !paused.entry || !(paused.at >= new Date().setHours(0, 0, 0, 0))) return null;
-    if (state.current && state.current.start > paused.at) return null;
+    if (state.current && !isPausedTimer(state.current, paused)) return null;
     return paused;
   }
   const taskOf = (entry) => ({
@@ -265,7 +273,7 @@ const Toggl = (() => {
     if (!active) return;
     if (active.stop) post({ cmd: 'bridge', payload: { op: 'endNow', id: active.id } });
     else post({ cmd: 'bridge', payload: { op: 'stop' } });
-    post({ cmd: 'prefs', values: { paused: { entry: taskOf(active), at: Date.now() } } });
+    post({ cmd: 'prefs', values: { paused: { entry: taskOf(active), id: active.id, at: Date.now() } } });
   }
   function resume(state) {
     const paused = pausedOf(state);
@@ -289,6 +297,17 @@ const Toggl = (() => {
     if (sync.problem === 'ratelimit') return trouble('Slowing down', 'Toggl asked to slow down.');
     if (!connected) return { tone: 'quiet', short: 'Connecting…', title: 'Connecting to Toggl…', text: '' };
     return null;
+  }
+
+  // What today's total from the bridge (`today`, counted up to `todayAt`) is short of by now: a
+  // running timer counts in full (one left running overnight from midnight only), and a planned
+  // entry going on now for the minutes since `todayAt`.
+  function trackedSince(state, now = Date.now()) {
+    if (!state.auth) return 0;
+    const midnight = new Date(now).setHours(0, 0, 0, 0);
+    if (state.current) return Math.max(0, (now - Math.max(state.current.start, midnight)) / 1000);
+    const since = Math.max(state.todayAt || now, midnight);
+    return (state.todayEntries || []).reduce((sum, entry) => sum + Math.max(0, Math.min(now, entry.stop) - Math.max(entry.start, since)) / 1000, 0);
   }
 
   // The daily target: the user's own setting, else their goal in Toggl, else the default.
@@ -321,6 +340,6 @@ const Toggl = (() => {
   return {
     ICON_PLAY, ICON_STOP, ICON_PAUSE, DEFAULT_GOAL_SECONDS, pausedOf, pause, resume, forgetPause, tintWith, applyTheme, projectColor, projectTint, projectElement,
     clock, hoursMinutes, timeOfDay, hourLabel, setTimeFormat, parseTime, pad, parseEntry, placeBlock, startedAt,
-    atMinutes, minutesInto, syncStatus, OVERNIGHT_LIMIT, goalOf, activeEntry, taskOf, celebrate, post,
+    atMinutes, minutesInto, syncStatus, OVERNIGHT_LIMIT, goalOf, activeEntry, taskOf, celebrate, post, trackedSince,
   };
 })();

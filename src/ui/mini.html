@@ -98,10 +98,7 @@
 
     // The day: tracked of the goal, as figures and as the line along the bottom edge.
     const goal = Toggl.goalOf(state);
-    // A planned entry is in today's total already; only a running timer adds to it, and one left
-    // running overnight from midnight only.
-    const sinceMidnight = running ? Math.max(0, (Date.now() - Math.max(current.start, new Date().setHours(0, 0, 0, 0))) / 1000) : 0;
-    const tracked = today + (planned ? 0 : sinceMidnight);
+    const tracked = today + Toggl.trackedSince(state);
     const left = goal - tracked;
     $('time').textContent = running ? Toggl.clock(elapsed) : paused ? Toggl.clock((Date.now() - paused.at) / 1000) : '';
     $('time').style.color = paused ? 'var(--faint)' : '';

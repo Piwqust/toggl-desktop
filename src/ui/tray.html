@@ -200,9 +200,7 @@
     $('clock').textContent = clock(current ? (Date.now() - current.start) / 1000 : paused ? (Date.now() - paused.at) / 1000 : 0);
     $('clock').classList.toggle('idle', !current);
     const goal = Toggl.goalOf(state);
-    // A planned entry is in today's total already; only a running timer adds to it, and one left
-    // running overnight from midnight only.
-    const tracked = state.today + (current && !current.stop ? Math.max(0, (Date.now() - Math.max(current.start, new Date().setHours(0, 0, 0, 0))) / 1000) : 0);
+    const tracked = state.today + Toggl.trackedSince(state);
     const day = $('day');
     day.textContent = '';
     day.append(el('b', '', hoursMinutes(tracked)), ` / ${hoursMinutes(goal)}`);

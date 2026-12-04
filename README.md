@@ -158,11 +158,11 @@ Official desktop time trackers often feel heavy, rigid, or trapped behind Electr
 ## Installation
 
 1. Ensure Windows 10 or Windows 11 (x64) has **Microsoft Edge WebView2 Runtime** (pre-installed on Windows 11 and modern Windows 10).
-2. Download `toggl-desktop-v1.0.0-windows-x64.exe` (standalone binary) or `.zip` from the [**Releases page**](https://github.com/Piwqust/toggl-desktop/releases/latest).
+2. Download `toggl-desktop-v1.1.0-windows-x64.exe` (standalone binary) or `.zip` from the [**Releases page**](https://github.com/Piwqust/toggl-desktop/releases/latest).
 3. Launch `toggl-desktop.exe` and sign in to your Toggl Track account inside the native window.
 4. *(Optional)* Verify checksums against `SHA256SUMS.txt`:
    ```powershell
-   Get-FileHash .\toggl-desktop-v1.0.0-windows-x64.exe -Algorithm SHA256
+   Get-FileHash .\toggl-desktop-v1.1.0-windows-x64.exe -Algorithm SHA256
    ```
 
 ---

@@ -306,7 +306,8 @@
   }
 
   function snapshot(shown = projected()) {
-    const dayStart = midnight(Date.now());
+    const now = Date.now();
+    const dayStart = midnight(now);
     const startObj = new Date(dayStart);
     const dayEnd = new Date(startObj.getFullYear(), startObj.getMonth(), startObj.getDate() + 1).getTime();
     const seen = new Set();
@@ -318,8 +319,11 @@
       // Finished entries only: the running one is reported separately as `current`.
       if (entry.stop && entry.duration >= 0) {
         const entryStart = Date.parse(entry.start);
-        if (entryStart >= dayStart && entryStart < dayEnd) {
-          today += entry.duration;
+        const entryStop = Date.parse(entry.stop);
+        // An entry over midnight belongs to both days, and each counts only its own part of it.
+        // Time planned for later today is not tracked yet: `today` counts up to `todayAt`.
+        if (entryStart < dayEnd && entryStop > dayStart) {
+          today += Math.round(Math.max(0, Math.min(entryStop, dayEnd, now) - Math.max(entryStart, dayStart)) / 1000);
           todayEntries.push(view(entry));
         } else {
           pastEntries.push(view(entry));
@@ -338,6 +342,7 @@
       auth: true,
       current: shown.running ? view(shown.running) : null,
       today,
+      todayAt: now,
       todayEntries,
       pastEntries,
       dayStart,

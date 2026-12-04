@@ -188,6 +188,7 @@
     if (parsed.seconds) return { kind: 'add', entry: !parsed.description && lastTask() ? lastTask() : entry, ...blockFor(parsed) };
     const since = Toggl.startedAt(parsed, Date.now());
     if (since === null) return { kind: 'start', entry };
+    if (Number.isNaN(since)) return { kind: 'future', entry };
     return { kind: 'start', entry: !parsed.description && lastTask() ? lastTask() : entry, start: minuteFloor(since) };
   }
 
@@ -299,6 +300,8 @@
       if (next.kind === 'add') {
         hint.append('Enter — add ', bold(Toggl.hoursMinutes(next.seconds)), ' to ', task,
           `, ${Toggl.timeOfDay(next.start)} – ${Toggl.timeOfDay(next.start + next.seconds * 1000)}`);
+      } else if (next.kind === 'future') {
+        hint.append('That time is still to come: a timer can only have started earlier. To plan it, type a range like “task 16:00-17:00”.');
       } else if (next.start !== undefined) {
         hint.append('Enter — start the timer for ', task, ' as running since ', bold(Toggl.timeOfDay(next.start)));
       } else {
@@ -406,6 +409,7 @@
   }
 
   function carryOut(next) {
+    if (next.kind === 'future') return;
     if (next.kind === 'add') bridge({ op: 'add', entry: next.entry, start: next.start, seconds: next.seconds });
     else bridge(next.start === undefined ? { op: 'start', entry: next.entry } : { op: 'start', entry: next.entry, start: next.start });
     if (next.kind === 'start' && Toggl.pausedOf(state)) Toggl.forgetPause();
@@ -418,6 +422,7 @@
     const parsed = Toggl.parseEntry(parseInput().text);
     const since = Toggl.startedAt(parsed, Date.now());
     if (parsed.seconds) return carryOut({ kind: 'add', entry, ...blockFor(parsed) });
+    if (Number.isNaN(since)) return undefined;
     return carryOut(since === null ? { kind: 'start', entry } : { kind: 'start', entry, start: minuteFloor(since) });
   }
 

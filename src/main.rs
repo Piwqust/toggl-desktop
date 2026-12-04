@@ -1384,7 +1384,20 @@ impl App {
         // The bridge's midnight: counted by the calendar, so right on a day the clocks change.
         let midnight = self.state.get("dayStart").and_then(Value::as_i64).unwrap_or(0);
         let running = self.timer.as_ref().map_or(0.0, |timer| (now_ms() - timer.start_ms.max(midnight)).max(0) as f64 / 1000.0);
-        finished + running
+        // `today` counts up to the moment it was sent: a planned entry going on now adds the time since.
+        let since = self.state.get("todayAt").and_then(Value::as_i64).unwrap_or_else(now_ms).max(midnight);
+        let planned = if self.timer.is_some() {
+            0.0
+        } else {
+            self.state.get("todayEntries").and_then(Value::as_array).map_or(0.0, |entries| {
+                entries
+                    .iter()
+                    .filter_map(|entry| Some((entry["start"].as_i64()?, entry["stop"].as_i64()?)))
+                    .map(|(start, stop)| (now_ms().min(stop) - start.max(since)).max(0) as f64 / 1000.0)
+                    .sum()
+            })
+        };
+        finished + running + planned
     }
 
     /// Today's tracked time as a share of the daily goal (more than 1 past it).

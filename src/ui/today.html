@@ -179,6 +179,12 @@
   .col .event .grip { left: 50%; width: 18px; height: 3px; margin-left: -9px; }
   .col .event .grip.a { top: 2px; }
   .col .event .grip.b { bottom: 2px; }
+  /* An entry over midnight goes on past the edge of the day: that side is cut, not rounded. */
+  .track .event.cut-start { border-top-left-radius: 0; border-bottom-left-radius: 0; border-left-style: dashed; }
+  .track .event.cut-end { border-top-right-radius: 0; border-bottom-right-radius: 0; border-right: 2px dashed var(--pc); }
+  .col .event.cut-start { border-top-left-radius: 0; border-top-right-radius: 0; border-top: 2px dashed var(--pc); }
+  .col .event.cut-end { border-bottom-left-radius: 0; border-bottom-right-radius: 0; border-bottom: 2px dashed var(--pc); }
+  .erow .when .dshift { margin: 0 1px; font-size: 10px; line-height: 0; vertical-align: super; color: var(--accent); }
   .event.dragging { z-index: 6 !important; filter: brightness(1.2); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.55); transition: none; }
   body.moving-move, body.moving-move * { cursor: grabbing !important; }
   body.moving-x, body.moving-x * { cursor: ew-resize !important; }
@@ -395,35 +401,62 @@
   .popdown .tip { padding: 8px 15px 4px; color: var(--faint); font-size: 12px; white-space: normal; }
   .popdown .tip b { color: var(--fg); font-weight: 600; }
   .popdown .tip kbd { margin-right: 4px; }
-  .popup { width: 424px; max-width: calc(100vw - 16px); padding: 12px 17px 14px; }
-  .popup .x { position: absolute; top: 0; right: 0; }
+  /* The time entry popup: what, the project, then the times under their names, then the actions. */
+  .popup { width: 452px; max-width: calc(100vw - 16px); padding: 14px 18px 0; }
+  .popup .phead { display: flex; align-items: center; height: 22px; margin-right: -10px; }
+  .popup .phead .caps { flex: 1; color: var(--faint); }
   .popup .x svg { width: 10px; height: 10px; }
-  .popup .what { width: 100%; height: 44px; margin-top: 18px; padding: 0 12px; border: 0; border-radius: 8px; outline: 0; background: var(--bg-2); color: var(--fg); font: 600 18px Inter, Helvetica, sans-serif; letter-spacing: 0.09px; box-sizing: border-box; }
+  .popup .what { width: 100%; height: 44px; margin-top: 8px; padding: 0 12px; border: 1px solid transparent; border-radius: 8px; outline: 0; background: var(--bg-2); color: var(--fg); font: 600 17px Inter, Helvetica, sans-serif; box-sizing: border-box; }
+  .popup .what:focus { border-color: var(--stroke-2); }
   .popup .what::placeholder { color: var(--faint); font-weight: 500; }
-  .popup .tools { display: flex; align-items: center; gap: 4px; height: 35px; margin: 8px 0 0 -4px; }
-  .popup .tools .chip { cursor: pointer; height: 26px; padding: 0 10px; max-width: 250px; }
-  .popup .times { display: flex; align-items: center; gap: 4px; }
-  .popup .times .field { width: 96px; min-width: 0; }
-  .popup .times .len { width: 78px; flex: 1; }
-  .popup .times > svg { flex: none; width: 15px; height: 8px; margin: 0 2px; color: var(--muted); }
-  .popup .bin svg { width: 14px; height: 14px; }
-  .popup .oops { margin: 8px 0 0; color: var(--error); font-size: 12px; }
-  .popup .heads { margin: 8px 0 0; color: var(--warn); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .popup input::selection { background: var(--accent-soft); color: var(--fg); }
+  .popup .tools { display: flex; align-items: center; gap: 6px; margin-top: 10px; }
+  .popup .tools .chip, .popup .tools .pick { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; max-width: 270px; border-radius: 8px; cursor: pointer; }
+  .popup .tools .pick { border: 1px dashed var(--stroke-2); background: transparent; color: var(--label); font: inherit; font-size: 13px; font-weight: 500; }
+  .popup .tools .pick:hover { border-color: var(--accent); color: var(--accent); }
+  .popup .tools .pick svg { width: 14px; height: 10px; }
+  .popup .tools .chev { flex: none; width: 8px; height: 8px; margin-left: 2px; opacity: 0.7; }
+  .popup .tools .money { display: inline-flex; align-items: center; gap: 6px; width: auto; height: 28px; padding: 0 10px 0 8px; border: 1px solid var(--stroke-2); font-size: 13px; font-weight: 500; }
+  .popup .tools .money.on { border-color: transparent; }
+  .popup .tools .money svg { width: 10px; height: 14px; }
+  .popup .tgrid { display: grid; grid-template-columns: 1fr 18px 1fr 1fr; column-gap: 8px; align-items: center; margin-top: 16px; }
+  .popup .tgrid > label { padding-left: 2px; margin-bottom: 4px; color: var(--faint); font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; }
+  .popup .tgrid .field { width: 100%; min-width: 0; height: 38px; font-size: 15px; font-variant-numeric: tabular-nums; }
+  .popup .tgrid > svg { width: 15px; height: 8px; color: var(--muted); }
+  .popup .tgrid .wrap { position: relative; display: flex; }
+  .popup .tgrid .plus { position: absolute; top: -8px; right: -4px; padding: 0 5px; border-radius: 4px; background: var(--accent); color: var(--on-accent); font-size: 10px; font-weight: 700; line-height: 15px; }
+  .popup .tgrid .note { min-height: 26px; padding: 4px 2px 0; color: var(--faint); font-size: 12px; line-height: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .popup .tgrid .note.later { color: var(--accent); }
+  .popup .tgrid .note .ghostbtn { height: 20px; padding: 0 7px; font-size: 11px; }
+  .popup .dayrow { display: flex; align-items: center; gap: 0; margin-left: -6px; }
+  .popup .dayrow .square { width: 20px; height: 22px; border-radius: 6px; }
+  .popup .dayrow .square svg { width: 9px; height: 11px; }
+  .popup .dayrow .daybtn { height: 22px; padding: 0 4px; border: 0; border-radius: 6px; background: transparent; color: var(--label); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+  .popup .dayrow .daybtn:hover { background: var(--bg-hover); color: var(--fg); }
+  .popup .dayrow .date { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+  .popup .assist { display: grid; grid-template-columns: 52px 1fr; row-gap: 6px; align-items: center; margin-top: 6px; }
+  .popup .assist > span { color: var(--faint); font-size: 12px; }
+  .popup .assist .arow { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
+  .popup .assist .ghostbtn { height: 24px; padding: 0 9px; font-size: 12px; font-weight: 500; }
+  .popup .chips .ghostbtn { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+  .popup .oops { margin: 10px 0 0; color: var(--error); font-size: 12px; }
+  .popup .heads { margin: 10px 0 0; color: var(--warn); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .popup .matches { margin: 4px -9px 0; max-height: 176px; overflow-y: auto; }
   .popup .match { display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 10px; border-radius: 8px; cursor: pointer; white-space: nowrap; }
   .popup .match.on { background: var(--bg-hover); }
   .popup .match .text { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .popup .match .project { flex: 0 2 auto; font-size: 12px; }
-  .popup .dayrow { display: flex; align-items: center; gap: 4px; margin: 4px 0 8px; }
-  .popup .chips { display: flex; gap: 4px; }
-  .popdown h2 .hintkeys { color: var(--faint); font-weight: 500; text-transform: none; letter-spacing: 0; }
-  .popup .dayrow .date { width: 140px; height: 30px; padding: 4px 8px; font-size: 13px; }
-  .popup .dayrow .square svg { width: 10px; height: 12px; }
-  .popup .dayrow .ghostbtn { height: 26px; padding: 0 8px; font-weight: 500; }
-  .popup .times .wrap { position: relative; display: flex; }
-  .popup .times .plus { position: absolute; top: -7px; right: -2px; padding: 0 4px; border-radius: 4px; background: var(--accent-soft); color: var(--fg); font-size: 10px; font-weight: 700; line-height: 14px; }
-  .popup .qdur { display: flex; align-items: center; gap: 4px; margin-top: 8px; }
-  .popup .qdur .ghostbtn { height: 22px; padding: 0 8px; font-size: 11px; }
+  .popup .pfoot { display: flex; align-items: center; gap: 8px; margin: 14px -18px 0; padding: 10px 18px; border-top: 1px solid var(--stroke); }
+  .popup .pfoot .hintkeys { flex: 1; color: var(--faint); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: right; }
+  .popup .pfoot .del { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 10px 0 8px; border: 0; border-radius: 8px; background: transparent; color: var(--muted); font: inherit; font-size: 13px; cursor: pointer; }
+  .popup .pfoot .del:hover { background: var(--bg-hover); color: var(--error); }
+  .popup .pfoot .del svg { width: 13px; height: 13px; }
+  .popup .pfoot .cancel { height: 32px; padding: 0 12px; border: 1px solid var(--stroke-2); border-radius: 8px; background: transparent; color: var(--label); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+  .popup .pfoot .cancel:hover { color: var(--fg); border-color: var(--muted); }
+  .popup .pfoot .primary { height: 32px; padding: 0 16px; }
+  .popup .x { position: static; }
+  .popup.small { width: 320px; padding-bottom: 14px; }
+  .popup.small .x { position: absolute; top: 0; right: 0; }
   .popup .breakrow { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
   .popup .breakrow .field { width: 96px; }
   .popdown.menu h3 { margin: 4px 10px 2px; font-size: 10.5px; font-weight: 600; color: var(--faint); text-transform: uppercase; letter-spacing: 0.4px; }
@@ -628,6 +661,8 @@
   const DAYS_BACK = 13, DAYS_AHEAD = 7;
   /** Untracked time between entries is shown (and offered for filling) when it is this long, minutes. */
   const GAP = { min: 10, max: 12 * 60 };
+  /** The longest gap shown after a night's work that began the day before, minutes. */
+  const NIGHT_GAP = 3 * 60;
   /** How many tasks Quick start lists, besides the pinned ones. */
   const QUICK_COUNT = 6;
   /** The week card: the tallest bar and the room under the bars (the day's letters), px. */
@@ -678,6 +713,8 @@
   // Days and entries (O(1) per-day lookup cache)
   const dayAt = (offset) => { const now = new Date(); return new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset).getTime(); };
   const finished = () => [...state.todayEntries, ...state.pastEntries];
+  const midnightOf = (ms) => new Date(ms).setHours(0, 0, 0, 0);
+  const nextMidnight = (ms) => { const date = new Date(ms); return new Date(date.getFullYear(), date.getMonth(), date.getDate() + 1).getTime(); };
   let indexStamp = null;
   let dayIndex = new Map();
   function ensureIndex() {
@@ -686,26 +723,29 @@
     indexStamp = stamp;
     dayIndex = new Map();
     for (const entry of finished()) {
-      const k = new Date(entry.start).setHours(0, 0, 0, 0);
-      let arr = dayIndex.get(k);
-      if (!arr) { arr = []; dayIndex.set(k, arr); }
-      arr.push(entry);
+      // An entry over midnight is on every day it touches: 23:00–01:30 shows on both days.
+      const last = midnightOf(Math.max(entry.start, entry.stop - 1));
+      for (let k = midnightOf(entry.start), days = 0; k <= last && days < 62; k = nextMidnight(k), days += 1) {
+        let arr = dayIndex.get(k);
+        if (!arr) { arr = []; dayIndex.set(k, arr); }
+        arr.push(entry);
+      }
     }
     for (const arr of dayIndex.values()) arr.sort((a, b) => b.start - a.start);
   }
-  /** Finished entries that started within [from, to), latest first. */
-  const between = (from, to) => finished().filter((entry) => entry.start >= from && entry.start < to);
+  /** Finished entries that touch a day (an entry over midnight is on both), latest first. */
   const entriesOn = (offset) => {
-    if (offset === 0) return state.todayEntries;
     ensureIndex();
     return dayIndex.get(dayAt(offset)) || [];
   };
+  /** Finished entries that began on a day: how Toggl's list groups them. */
+  const startedOn = (offset) => entriesOn(offset).filter((entry) => midnightOf(entry.start) === dayAt(offset));
   const runningNow = () => (state.auth && state.current ? state.current : null);
   /** The work going on now: the running timer, or an entry planned ahead whose time has come. */
   const activeNow = () => Toggl.activeEntry(state);
   /** The paused task, while the work is paused: { entry, at }. */
   const pausedNow = () => Toggl.pausedOf(state);
-  function pauseWork() { if (activeNow()) { Toggl.pause(state); prefs = state.prefs = { ...prefs, paused: { entry: activeNow(), at: Date.now() } }; revision += 1; renderAll(); } }
+  function pauseWork() { const active = activeNow(); if (active) { Toggl.pause(state); prefs = state.prefs = { ...prefs, paused: { entry: Toggl.taskOf(active), id: active.id, at: Date.now() } }; revision += 1; renderAll(); } }
   function resumeWork() { if (pausedNow()) { Toggl.resume(state); prefs = state.prefs = { ...prefs, paused: null }; revision += 1; renderAll(); } }
   /** That planned entry, when it is the one (no timer running). */
   const plannedNow = () => (runningNow() ? null : activeNow());
@@ -714,16 +754,24 @@
     const at = Math.max(entry.start + 60000, Math.floor(Date.now() / 60000) * 60000);
     retime(entry, entry.start, at, !quiet);
   }
+  /** Whether the running timer touches a day: it runs from its start up to now. */
+  const runsOn = (offset) => { const current = runningNow(); return !!current && offset <= 0 && current.start < dayAt(offset + 1); };
   /** A day's entries with the running one, latest first. */
-  const allOn = (offset) => [...(offset === 0 && runningNow() ? [runningNow()] : []), ...entriesOn(offset)];
+  const allOn = (offset) => [...(runsOn(offset) ? [runningNow()] : []), ...entriesOn(offset)];
   const lengthOf = (entry) => Math.max(0, ((entry.stop || Date.now()) - entry.start) / 1000);
   const sumOf = (entries) => entries.reduce((sum, entry) => sum + lengthOf(entry), 0);
-  /** An entry's seconds as a day's totals count them: a timer left running since yesterday counts
-      from midnight, or it would fill today's goal on its own. */
-  const countedOn = (entry) => (entry.stop ? lengthOf(entry) : Math.max(0, (Date.now() - Math.max(entry.start, dayAt(0))) / 1000));
-  const countedSum = (entries) => entries.reduce((sum, entry) => sum + countedOn(entry), 0);
-  /** Seconds tracked on a day, the running timer included when it is today. */
-  const trackedOn = (offset) => (offset === 0 ? state.today + (runningNow() ? countedOn(runningNow()) : 0) : sumOf(entriesOn(offset)));
+  /** An entry's seconds as a day's totals count them: only the part between that day's midnights.
+      A timer left running since yesterday counts from midnight, or it would fill today's goal on
+      its own; a night's work counts on each day for the hours it had there. */
+  const partOn = (entry, offset) => Math.max(0, (Math.min(entry.stop || Date.now(), dayAt(offset + 1)) - Math.max(entry.start, dayAt(offset))) / 1000);
+  const sumOn = (entries, offset) => entries.reduce((sum, entry) => sum + partOn(entry, offset), 0);
+  /** The part of an entry that has already happened: planned time still to come is not tracked. */
+  const donePartOn = (entry, offset) => Math.max(0, (Math.min(entry.stop || Date.now(), dayAt(offset + 1), Date.now()) - Math.max(entry.start, dayAt(offset))) / 1000);
+  const doneOn = (entries, offset) => entries.reduce((sum, entry) => sum + donePartOn(entry, offset), 0);
+  /** Seconds tracked on a day, the running timer included. */
+  const trackedOn = (offset) => doneOn(allOn(offset), offset);
+  /** Seconds on a day with planned time counted too, for the calendar and the timesheet. */
+  const scheduledOn = (offset) => sumOn(allOn(offset), offset);
   const weekFirst = (week) => -((new Date().getDay() - (state.weekStart || 0) + 7) % 7) + week * 7;
   const projectById = (id) => state.projects.find((item) => item.id === id) || null;
   const draftProject = () => {
@@ -771,9 +819,12 @@
     const spans = allOn(offset).map((entry) => [entry.start, entry.stop || now]).filter(([start]) => start <= now).sort((a, b) => a[0] - b[0]);
     const gaps = [];
     let end = null;
+    // After a night's work that began the day before, a long stretch is sleep, not a gap.
+    const night = spans.length && spans[0][0] < dayAt(offset);
     for (const [start, stop] of spans) {
       const minutes = end === null ? 0 : Math.floor(start / 60000) - Math.ceil(end / 60000);
-      if (minutes >= GAP.min && minutes <= GAP.max) gaps.push({ from: end, to: start });
+      const longest = night && end !== null && end <= spans[0][1] ? NIGHT_GAP : GAP.max;
+      if (minutes >= GAP.min && minutes <= longest) gaps.push({ from: end, to: start });
       end = end === null ? stop : Math.max(end, stop);
     }
     if (offset === 0 && !runningNow() && end !== null) {
@@ -917,7 +968,15 @@
       return { kind: 'add', entry, ...Toggl.placeBlock(parsed, entriesOn(day), day === 0 ? runningNow() : null, Date.now(), dayAt(day)) };
     }
     const since = Toggl.startedAt(parsed, Date.now());
-    if (since !== null) return { kind: 'start', entry: parsed.description ? fresh : current || state.recent[0] || fresh, start: minuteFloor(since) };
+    if (Number.isNaN(since)) return { kind: 'future', entry: fresh };
+    if (since !== null) {
+      const entry = parsed.description ? fresh : current || state.recent[0] || fresh;
+      const running = runningNow();
+      // The task already running, said to have begun earlier (or later): its start moves, as
+      // starting a copy of it would count the time between twice.
+      if (running && taskKey(entry) === taskKey(running)) return { kind: 'restart', entry: running, start: minuteFloor(since) };
+      return { kind: 'start', entry, start: minuteFloor(since) };
+    }
     if (current && switching && typed && typed !== current.description) return { kind: 'start', entry: fresh, switching: true };
     if (current) return typed === current.description ? { kind: 'none' } : { kind: 'rename', id: current.id, description: typed };
     return { kind: 'start', entry: fresh };
@@ -947,6 +1006,11 @@
   function act(switching) {
     if (!state.auth) return post({ cmd: 'open' });
     const next = plan(switching);
+    if (next.kind === 'future') return toast('That time is still to come: a timer can only have started earlier.');
+    if (next.kind === 'restart') {
+      if (next.start !== next.entry.start) retime(next.entry, next.start, null, true);
+      return resetBox();
+    }
     submitted = next.kind === 'none' ? null : { text: $('desc').value, at: Date.now() };
     if (next.kind === 'add') addTime(next.entry, next.start, next.seconds);
     else if (next.kind === 'rename') bridge({ op: 'update', id: next.id, description: next.description });
@@ -960,10 +1024,29 @@
 
   // Starts a task, from `start` when it began earlier. A planned entry going on now ends here,
   // as a running timer would stop.
+  // Work that a start from `start` takes the place of: the running timer, or the planned entry
+  // going on now, when it began at or after that moment. Kept, it would count the same time twice.
+  function coveredBy(entry, start) {
+    if (start === undefined) return [];
+    return [runningNow(), plannedNow()].filter((other) => other && other.id !== entry.id && other.start >= start);
+  }
   function startTask(entry, start) {
+    const covered = coveredBy(entry, start);
     const planned = plannedNow();
-    if (planned && planned.id !== entry.id) endNow(planned, true);
+    // A planned entry going on now ends where the new work begins.
+    if (planned && planned.id !== entry.id && !covered.includes(planned)) {
+      retime(planned, planned.start, Math.max(planned.start + 60000, minuteFloor(Math.min(start === undefined ? Date.now() : start, Date.now()))), false);
+    }
+    for (const other of covered) bridge({ op: 'remove', id: other.id });
     bridge(start === undefined ? { op: 'start', entry } : { op: 'start', entry, start });
+    if (covered.length) {
+      const deletedAt = Date.now();
+      toast(`Replaced ${covered.map((other) => `“${other.description || 'No description'}”`).join(', ')}`, 'Undo', () => {
+        const made = runningNow();
+        if (made && made.start === start) bridge({ op: 'remove', id: made.id });
+        for (const other of covered) bridge({ op: 'restore', entry: other, deletedAt });
+      });
+    }
     if (pausedNow()) savePrefs({ paused: null });
     typing = false;
     closeFloating();
@@ -973,6 +1056,7 @@
   function pickSuggestion(entry) {
     const parsed = typing ? Toggl.parseEntry($('desc').value) : null;
     const since = parsed ? Toggl.startedAt(parsed, Date.now()) : null;
+    if (Number.isNaN(since)) return toast('That time is still to come: a timer can only have started earlier.');
     if (parsed && parsed.seconds) {
       const day = targetDay();
       const block = Toggl.placeBlock(parsed, entriesOn(day), day === 0 ? runningNow() : null, Date.now(), dayAt(day));
@@ -1065,7 +1149,13 @@
     const where = targetDay() === 0 ? '' : ` on ${dateLabel(targetDay())}`;
     const help = '. Log time: “task 40m”, “task 14:00-15:30”. Started earlier: “task 14:00-” or “task -15m”. “@” picks a project.';
     if (next.kind === 'add') tip.append(key('Enter'), 'add ', strong(hoursMinutes(next.seconds)), ' to ', strong(next.entry.description), `${where}, ${timeOfDay(next.start)} – ${timeOfDay(next.start + next.seconds * 1000)}`);
-    else if (next.kind === 'start' && next.start !== undefined) tip.append(key('Enter'), 'start the timer for ', strong(next.entry.description), ' as running since ', strong(timeOfDay(next.start)));
+    else if (next.kind === 'future') tip.append('That time is still to come: a timer can only have started earlier. To plan it, type a range like “task 16:00-17:00”.');
+    else if (next.kind === 'restart') tip.append(key('Enter'), 'move the start of the running ', strong(next.entry.description), ' to ', strong(timeOfDay(next.start)));
+    else if (next.kind === 'start' && next.start !== undefined) {
+      tip.append(key('Enter'), 'start the timer for ', strong(next.entry.description), ' as running since ', strong(`${offsetOf(next.start) ? 'yesterday ' : ''}${timeOfDay(next.start)}`));
+      const replaced = coveredBy(next.entry, next.start);
+      if (replaced.length) tip.append(` · replaces ${replaced.map((entry) => `“${entry.description || 'No description'}”`).join(', ')}, which began after that`);
+    }
     else if (next.kind === 'rename') tip.append(key('Enter'), `rename the ${current.stop ? 'current' : 'running'} entry to `, strong(next.description), ' · ', key('Shift+Enter'), `${current.stop ? 'end' : 'stop'} it and start `, strong(next.description));
     else if (next.kind === 'start' && typed) tip.append(key('Enter'), 'start the timer for ', strong(next.entry.description), help);
     else tip.append(`Type a task and press Enter to start the timer${help}`);
@@ -1244,13 +1334,14 @@
         drawn.minute = minute;
         if (liveNodes.nowbar) liveNodes.nowbar.style.top = `${hoursInto(dayAt(0), now) * ZOOMS[zoom]}px`;
       }
-      if (liveNodes.todayHead && (active || minuteTick)) liveNodes.todayHead.textContent = clock(trackedOn(0));
+      if (liveNodes.todayHead && (active || minuteTick)) liveNodes.todayHead.textContent = clock(scheduledOn(0));
     }
     if (current) {
       for (const live of liveNodes.liveEls) {
         if (live.closest('.dragging')) continue;
-        if (live.dataset.live === 'width') live.style.width = `${Math.max(3, ((now - current.start) / 3600000) * hourWidth)}px`;
-        if (live.dataset.live === 'height') live.style.height = `${Math.max(20, ((now - current.start) / 3600000) * ZOOMS[zoom])}px`;
+        const since = Number(live.dataset.from) || current.start;
+        if (live.dataset.live === 'width') live.style.width = `${Math.max(3, ((now - since) / 3600000) * hourWidth)}px`;
+        if (live.dataset.live === 'height') live.style.height = `${Math.max(20, ((now - since) / 3600000) * ZOOMS[zoom])}px`;
         if (live.dataset.live === 'text') {
           const sec = lengthOf(current);
           live.textContent = live.dataset.short ? hoursMinutes(sec) : clock(sec);
@@ -1285,7 +1376,7 @@
     const tracked = trackedOn(dayOffset);
     const left = goal - tracked;
     const entries = allOn(dayOffset);
-    const billable = countedSum(entries.filter((entry) => entry.billable));
+    const billable = doneOn(entries.filter((entry) => entry.billable), dayOffset);
     const gaps = gapsOn(dayOffset);
     const untracked = gaps.reduce((sum, gap) => sum + gapMinutes(gap) * 60, 0);
     const items = [
@@ -1318,7 +1409,7 @@
     for (const entry of entries) {
       const pKey = projectFilterKey(entry);
       const share = shares.get(pKey) || { key: pKey, name: entry.project_name || 'No project', color: entry.project_color, seconds: 0, live: false };
-      share.seconds += countedOn(entry);
+      share.seconds += donePartOn(entry, dayOffset);
       share.live = share.live || !entry.stop;
       shares.set(pKey, share);
     }
@@ -1365,7 +1456,7 @@
     }
     const reached = state.auth && trackedOn(0) >= goal;
     if (goalWasReached === false && reached && dayOffset === 0 && page === 'today') { const at = $('gtrack').getBoundingClientRect(); Toggl.celebrate(at.left + (goal / scale) * at.width, at.top); }
-    if (state.auth && (state.today > 0 || state.current || goalWasReached !== null)) goalWasReached = reached;
+    if (state.auth && (trackedOn(0) > 0 || goalWasReached !== null)) goalWasReached = reached;
   }
 
   /** Entries that overlap share the room: each gets a lane, and every entry of an overlapping
@@ -1396,11 +1487,14 @@
   // `slot` ({ lane, lanes }) splits the room between entries that overlap.
   function eventNode(entry, axis, dayStart, scale, originHour = 0, slot = { lane: 0, lanes: 1 }) {
     const live = !entry.stop;
-    const from = (hoursInto(dayStart, entry.start) - originHour) * scale;
-    const size = Math.max(axis === 'x' ? 3 : 20, (lengthOf(entry) / 3600) * scale);
+    // Only the part on this day is drawn; a night's work goes on past the edge of the day.
+    const seen = onDay(dayStart, entry.start, entry.stop || Date.now());
+    const from = (seen.from - originHour) * scale;
+    const size = Math.max(axis === 'x' ? 3 : 20, seen.hours * scale);
     const compact = axis === 'x' && slot.lanes > 1;
     const dimmed = axis === 'x' ? isFilteredOut(entry) : (viewFilterProject !== null && projectFilterKey(entry) !== viewFilterProject);
-    const node = el('div', 'event' + (live ? ' running' : '') + (compact ? ' compact' : '') + (slot.lanes > 2 ? ' tiny' : '') + (dimmed ? ' dim' : ''));
+    const node = el('div', 'event' + (live ? ' running' : '') + (compact ? ' compact' : '') + (slot.lanes > 2 ? ' tiny' : '') + (dimmed ? ' dim' : '')
+      + (seen.cutStart ? ' cut-start' : '') + (seen.cutEnd ? ' cut-end' : ''));
     node.dataset.entryId = entry.id;
     node.dataset.projectKey = projectFilterKey(entry);
     node.style.background = Toggl.projectTint(entry.project_color, axis === 'x' ? 0.14 : 0.08);
@@ -1419,8 +1513,10 @@
         node.style.right = `calc((100% - 9px) * ${(slot.lanes - slot.lane - 1) / slot.lanes} + 8px)`;
       }
     }
-    if (live) node.dataset.live = axis === 'x' ? 'width' : 'height';
-    node.title = `${entry.description || 'No description'}${entry.project_name ? ' · ' + entry.project_name : ''}\n${timeOfDay(entry.start)} – ${live ? 'now' : timeOfDay(entry.stop)} · ${hoursMinutes(lengthOf(entry))}`;
+    // A running block grows with the clock, unless it is shown on an earlier day, where it ends at midnight.
+    if (live && !seen.cutEnd) { node.dataset.live = axis === 'x' ? 'width' : 'height'; node.dataset.from = String(Math.max(entry.start, dayStart)); }
+    node.title = `${entry.description || 'No description'}${entry.project_name ? ' · ' + entry.project_name : ''}\n${spanText(entry)} · ${hoursMinutes(lengthOf(entry))}`
+      + (live ? '\nDrag to change when it started · drag its right edge back to stop it earlier' : '');
     const shortDur = axis === 'x' && size < 74;
     const durText = shortDur ? hoursMinutes(lengthOf(entry)) : clock(lengthOf(entry));
     if (compact) {
@@ -1433,7 +1529,7 @@
       if (entry.project_name && (axis === 'y' ? size >= 38 : size >= 64)) { const of = el('span', 'of', entry.project_name); of.style.color = Toggl.projectColor(entry.project_color); node.append(of); }
       if (axis === 'x' || size >= 56) { const length = el('span', 'len', durText); if (live) { length.dataset.live = 'text'; if (shortDur) length.dataset.short = '1'; } node.append(length); }
     } else node.style.padding = '4px 1px';
-    if (size >= 24) { node.append(el('span', 'grip a')); if (!live) node.append(el('span', 'grip b')); }
+    if (size >= 24) { if (!seen.cutStart) node.append(el('span', 'grip a')); if (!seen.cutEnd) node.append(el('span', 'grip b')); }
     node.addEventListener('mousedown', (event) => grabBlock(event, entry, axis, node, scale, dayStart, originHour));
     node.addEventListener('mousemove', (event) => { if (!move) node.style.cursor = cursorFor(edgeAt(event, entry, axis, node), axis); });
     node.addEventListener('mouseenter', () => { if (axis === 'x' && !move && !drag) { hideHoverGuide(); highlightLinked(entry.id, null); } });
@@ -1463,17 +1559,33 @@
   let edgePanRaf = 0;
   let lastPointer = { x: 0, y: 0, altKey: false };
 
+  // Which part of a block is under the pointer. An end cut off at midnight is not a real end:
+  // there the block only moves. A running timer moves by its start (it keeps running), and its
+  // right end is "now": dragged back, it stops the timer at that time.
   function edgeAt(event, entry, axis, node) {
     const box = node.getBoundingClientRect();
     const length = axis === 'x' ? box.width : box.height;
     const at = axis === 'x' ? event.clientX - box.left : event.clientY - box.top;
     const edge = Math.min(EDGE, length / 4);
-    if (at < edge) return 'start';
-    if (!entry.stop) return 'click'; // a running entry ends now: only its start moves
-    if (length - at < edge) return 'end';
+    if (at < edge && !node.classList.contains('cut-start')) return 'start';
+    if (length - at < edge && !node.classList.contains('cut-end')) return 'end';
     return 'move';
   }
-  const cursorFor = (mode, axis) => (mode === 'move' ? 'grab' : mode === 'click' ? 'pointer' : axis === 'x' ? 'ew-resize' : 'ns-resize');
+  const cursorFor = (mode, axis) => (mode === 'move' ? 'grab' : axis === 'x' ? 'ew-resize' : 'ns-resize');
+  /** The part of a stretch that lies on a day: hours from that midnight, its length in hours, and
+      whether it was cut at either midnight. */
+  function onDay(dayStart, start, stop) {
+    const dayEnd = nextMidnight(dayStart);
+    const a = Math.max(start, dayStart), b = Math.max(a, Math.min(stop, dayEnd));
+    return { from: hoursInto(dayStart, a), hours: Toggl.minutesInto(a, b) / 60, cutStart: start < dayStart, cutEnd: stop > dayEnd };
+  }
+  /** "23:00 – 01:30" with the days named when the entry is not all on one day. */
+  function spanText(entry) {
+    const end = entry.stop ? timeOfDay(entry.stop) : 'now';
+    const days = entry.stop ? offsetOf(entry.stop) - offsetOf(entry.start) : offsetOf(Date.now()) - offsetOf(entry.start);
+    if (!days) return `${timeOfDay(entry.start)} – ${end}`;
+    return `${shortDate(offsetOf(entry.start))} ${timeOfDay(entry.start)} – ${entry.stop ? shortDate(offsetOf(entry.stop)) + ' ' : ''}${end}`;
+  }
 
   function edgesForDay(targetDayOffset, excludeId) {
     const list = allOn(targetDayOffset).filter((other) => other.id !== excludeId).flatMap((other) => [other.start, other.stop || Date.now()]);
@@ -1557,44 +1669,63 @@
     const grid = (minutes) => on(Math.round(minutes / step) * step);
     const fit = (minutes) => { const edge = near(on(minutes)); return { time: edge === null ? grid(minutes) : edge, snapped: edge }; };
     const end = on(24 * 60);
-    let start = move.from, stop = move.to;
+    const now = Date.now();
+    const running = !move.entry.stop;
+    let start = move.from, stop = running ? now : move.to;
     let snappedLine = null;
-    if (move.mode === 'move') {
+    if (move.mode === 'move' && running) {
+      // A running timer keeps running: moving it says when it really started.
+      const res = fit(wall(move.from) + delta);
+      start = Math.max(Math.min(base, move.from), Math.min(res.time, now - 60000));
+      snappedLine = res.snapped;
+    } else if (move.mode === 'move') {
       const length = move.to - move.from;
       const raw = on(wall(move.from) + delta);
       const head = near(raw), tail = near(raw + length);
       if (head !== null) { start = head; snappedLine = head; }
       else if (tail !== null) { start = tail - length; snappedLine = tail; }
       else start = grid(wall(move.from) + delta);
-      start = Math.max(base, Math.min(start, Math.max(base, end - Math.min(length, 60000))));
-      if (length <= end - base) start = Math.min(start, end - length);
+      if (move.from < dayAt(move.day) || move.to > dayAt(move.day + 1)) {
+        // A night's work may stay over midnight, as long as some of it is left on the day shown.
+        start = Math.max(base - length + 15 * 60000, Math.min(start, end - 15 * 60000));
+      } else {
+        start = Math.max(base, Math.min(start, Math.max(base, end - Math.min(length, 60000))));
+        if (length <= end - base) start = Math.min(start, end - length);
+      }
       stop = start + length;
     } else if (move.mode === 'start') {
       const res = fit(wall(move.from) + delta);
-      start = Math.max(base, Math.min(res.time, (move.entry.stop ? move.to : Date.now()) - 60000));
+      start = Math.max(base, Math.min(res.time, (running ? now : move.to) - 60000));
       snappedLine = res.snapped;
     } else {
       const res = fit(wall(move.to) + delta);
-      stop = Math.min(Math.max(end, move.to), Math.max(res.time, move.from + 60000));
+      stop = Math.max(res.time, move.from + 60000);
+      // A running timer cannot end later than now: dragged back to now, it just keeps running.
+      stop = running ? Math.min(stop, now) : Math.min(Math.max(end, move.to), stop);
       snappedLine = res.snapped;
     }
     move.start = start;
     move.stop = stop;
     const node = move.node;
+    const seen = onDay(move.axis === 'x' ? move.dayStart : base, start, stop);
+    node.classList.toggle('cut-start', seen.cutStart);
+    node.classList.toggle('cut-end', seen.cutEnd);
     if (move.axis === 'x') {
-      node.style.left = `${(hoursInto(move.dayStart, start) - viewStart) * hourWidth}px`;
-      node.style.width = `${Math.max(3, ((stop - start) / 3600000) * hourWidth)}px`;
+      node.style.left = `${(seen.from - viewStart) * hourWidth}px`;
+      node.style.width = `${Math.max(3, seen.hours * hourWidth)}px`;
       showSnapLine(snappedLine, move.dayStart);
     } else {
       const column = move.columns.find((item) => +item.dataset.offset === move.target);
       if (column && node.parentNode !== column) { column.append(node); node.style.left = node.style.right = ''; }
-      node.style.top = `${hoursInto(base, start) * move.scale}px`;
-      node.style.height = `${Math.max(20, ((stop - start) / 3600000) * move.scale)}px`;
+      node.style.top = `${seen.from * move.scale}px`;
+      node.style.height = `${Math.max(20, seen.hours * move.scale)}px`;
     }
     const length = node.querySelector('.len');
-    if (length && move.entry.stop) length.textContent = move.axis === 'x' && parseFloat(node.style.width) < 74 ? hoursMinutes((stop - start) / 1000) : clock((stop - start) / 1000);
-    updateDragTip(start, stop, !move.entry.stop, move.target, event.clientX, event.clientY, step);
+    if (length) length.textContent = move.axis === 'x' && parseFloat(node.style.width) < 74 ? hoursMinutes((stop - start) / 1000) : clock((stop - start) / 1000);
+    updateDragTip(start, stop, running && !stopsTimer(move), move.target, event.clientX, event.clientY, step);
   }
+  /** Whether letting go of this drag stops the running timer: its end was pulled back from now. */
+  const stopsTimer = (drag) => !drag.entry.stop && drag.mode === 'end' && drag.stop < Date.now() - 30000;
 
   function dropBlock(cancel) {
     const done = move;
@@ -1609,37 +1740,51 @@
       return;
     }
     done.node.classList.remove('dragging');
-    const changed = done.start !== done.from || (done.entry.stop && done.stop !== done.to);
+    const running = !done.entry.stop;
+    const stopping = stopsTimer(done);
+    const changed = done.start !== done.from || (running ? stopping : done.stop !== done.to);
     if (cancel || !changed) return redraw();
-    retime(done.entry, done.start, done.entry.stop ? done.stop : null, true);
+    retime(done.entry, done.start, running && !stopping ? null : done.stop, true);
   }
 
   // Gives an entry new times: at once on screen, then in Toggl. `undoable` offers to put them back.
+  // A running timer given a `stop` is stopped there.
   function retime(entry, start, stop, undoable) {
     const before = { start: entry.start, stop: entry.stop };
+    const stopping = !entry.stop && Number.isFinite(stop);
     // Only the end that moved is sent: the other may have been changed on another device.
-    bridge({ op: 'update', id: entry.id, ...(start !== entry.start ? { start } : {}), ...(entry.stop && stop !== entry.stop ? { stop } : {}) });
-    applyTimes(entry.id, start, entry.stop ? stop : null);
+    bridge({ op: 'update', id: entry.id, ...(start !== entry.start ? { start } : {}), ...((entry.stop ? stop !== entry.stop : stopping) ? { stop } : {}) });
+    applyTimes(entry.id, start, entry.stop || stopping ? stop : null);
     if (undoable) {
       const otherDay = new Date(start).toDateString() !== new Date(before.start).toDateString();
-      const day = otherDay ? `${shortDate(Math.round((new Date(start).setHours(0, 0, 0, 0) - dayAt(0)) / 86400000))}, ` : '';
-      toast(`${entry.description || 'No description'} · ${day}${timeOfDay(start)} – ${entry.stop ? timeOfDay(stop) : 'now'}`, 'Undo',
-        () => retime({ ...entry, start, stop }, before.start, before.stop, false));
+      const day = otherDay ? `${shortDate(offsetOf(start))}, ` : '';
+      toast(`${stopping ? 'Stopped · ' : ''}${entry.description || 'No description'} · ${day}${timeOfDay(start)} – ${entry.stop || stopping ? timeOfDay(stop) : 'now'}`, 'Undo', () => {
+        // A timer that was stopped can only run again by being put back, from its old start.
+        if (stopping) {
+          const made = finished().find((other) => other.id === entry.id) || entry;
+          bridge({ op: 'remove', id: made.id });
+          bridge({ op: 'restore', entry: { ...entry, stop: null }, deletedAt: Date.now() });
+        } else retime({ ...entry, start, stop }, before.start, before.stop, false);
+      });
     }
   }
 
   // The new times in the state the window draws from, until Toggl's own answer replaces them.
   function applyTimes(id, start, stop) {
-    if (state.current && state.current.id === id) state.current = { ...state.current, start };
-    else {
-      const today = dayAt(0);
-      const tomorrow = dayAt(1);
-      const all = finished().map((entry) => (entry.id === id ? { ...entry, start, stop } : entry)).sort((a, b) => b.start - a.start);
-      state.todayEntries = all.filter((entry) => entry.start >= today && entry.start < tomorrow);
-      state.pastEntries = all.filter((entry) => entry.start < today || entry.start >= tomorrow);
-      state.today = sumOf(state.todayEntries);
-      drawn.indexRev = (drawn.indexRev || 0) + 1;
-    }
+    let pool = finished();
+    if (state.current && state.current.id === id) {
+      if (stop === null) { state.current = { ...state.current, start }; return redraw(); }
+      // Stopped from the timeline: it is a finished entry now.
+      pool = [{ ...state.current, start, stop }, ...pool];
+      state.current = null;
+    } else pool = pool.map((entry) => (entry.id === id ? { ...entry, start, stop } : entry));
+    const today = dayAt(0);
+    const tomorrow = dayAt(1);
+    const all = pool.sort((a, b) => b.start - a.start);
+    const touchesToday = (entry) => entry.start < tomorrow && entry.stop > today;
+    state.todayEntries = all.filter(touchesToday);
+    state.pastEntries = all.filter((entry) => !touchesToday(entry));
+    drawn.indexRev = (drawn.indexRev || 0) + 1;
     redraw();
   }
   // Everything drawn again (the calendar keeps where it is scrolled to).
@@ -1715,8 +1860,7 @@
     });
   }
   function customBreakPopup(entry, anchorMs, anchor) {
-    const node = el('div', 'popup');
-    node.style.width = '320px';
+    const node = el('div', 'popup small');
     const day = offsetOf(entry.start);
     const title = el('div', 'caps', 'Insert untracked break');
     title.style.color = 'var(--faint)';
@@ -1794,20 +1938,24 @@
     } else {
       viewSpan = Math.max(4, we - ws);
       let start = ws;
+      // The frame widens to take in the day's entries, the end of last night's work included.
+      const entries = allOn(dayOffset);
+      if (entries.length) {
+        const day = dayAt(dayOffset);
+        const parts = entries.map((e) => onDay(day, e.start, e.stop || Date.now()));
+        // Today the frame reaches a little past now too.
+        if (dayOffset === 0) parts.push({ from: hoursInto(day, Date.now()) + 1, hours: 0 });
+        const minH = Math.max(0, Math.min(...parts.map((part) => part.from)));
+        const maxH = Math.min(24, Math.max(...parts.map((part) => part.from + part.hours)));
+        if (minH < start || maxH > start + viewSpan) {
+          viewSpan = Math.min(24, Math.max(viewSpan, Math.ceil(maxH) - Math.floor(Math.min(minH, start))));
+          start = Math.max(0, Math.min(24 - viewSpan, Math.floor(Math.min(minH, start))));
+        }
+      }
       if (dayOffset === 0) {
         const nowH = hoursInto(dayAt(0), Date.now());
         if (nowH > start + viewSpan - 0.5) start = Math.min(24 - viewSpan, nowH - viewSpan * 0.72);
         else if (nowH < start + 0.5) start = Math.max(0, nowH - viewSpan * 0.28);
-      } else {
-        const entries = entriesOn(dayOffset);
-        if (entries.length) {
-          const minH = Math.min(...entries.map((e) => hoursInto(dayAt(dayOffset), e.start)));
-          const maxH = Math.max(...entries.map((e) => hoursInto(dayAt(dayOffset), e.stop || Date.now())));
-          if (minH < start || maxH > start + viewSpan) {
-            viewSpan = Math.min(24, Math.max(viewSpan, Math.ceil(maxH) - Math.floor(minH)));
-            start = Math.max(0, Math.min(24 - viewSpan, Math.floor(minH)));
-          }
-        }
       }
       viewStart = Math.max(0, Math.min(24 - viewSpan, start));
     }
@@ -1895,7 +2043,7 @@
     hourFrom = viewStart;
     updateTlBar();
     const entries = entriesOn(dayOffset);
-    const current = dayOffset === 0 ? runningNow() : null;
+    const current = runsOn(dayOffset) ? runningNow() : null;
     const [ws, we] = workHours();
     const key = JSON.stringify([dayOffset, revision, Math.round(width), viewStart.toFixed(4), viewSpan.toFixed(4), ws, we, filterProject, state.auth,
       current && [current.id, current.description, current.start, current.project_id],
@@ -2292,7 +2440,12 @@
     row.dataset.projectKey = projectFilterKey(entry);
     // The popup opens where the click was, not at the far end of a wide row.
     const edit = (event) => editEntry(entry, (event && event.currentTarget ? event.currentTarget : row).getBoundingClientRect());
-    const when = el('span', 'when', `${timeOfDay(entry.start)} – ${live ? 'now' : timeOfDay(entry.stop)}`);
+    // An entry over midnight says so: "23:00⁻¹ – 01:30" on the second day, "23:00 – 01:30⁺¹" on the first.
+    const when = el('span', 'when');
+    const shift = (ms) => offsetOf(ms) - dayOffset;
+    const mark = (days) => (days ? [el('sup', 'dshift', days > 0 ? `+${days}` : `−${-days}`)] : []);
+    when.append(timeOfDay(entry.start), ...mark(shift(entry.start)), ' – ', live ? 'now' : timeOfDay(entry.stop), ...(live ? [] : mark(shift(entry.stop - 1))));
+    if (shift(entry.start) || (!live && shift(entry.stop - 1))) when.title = spanText(entry);
     const pdot = el('span', 'pdot');
     pdot.style.background = entry.project_color ? Toggl.projectColor(entry.project_color) : 'var(--stroke-2)';
     const text = el('span', 'text' + (entry.description ? '' : ' none'), entry.description || 'Add description');
@@ -2387,7 +2540,9 @@
     const now = Math.floor(Toggl.minutesInto(midnight, Date.now()));
     let from = lastEnd ? Math.ceil(Toggl.minutesInto(midnight, lastEnd)) : day === 0 ? Math.max(0, now - 60) : 9 * 60;
     const current = day === 0 ? runningNow() : null;
-    let to = day === 0 ? Math.floor(Toggl.minutesInto(midnight, current ? current.start : Date.now())) : from + 60;
+    let to = day === 0 ? Math.floor(Toggl.minutesInto(midnight, current ? Math.max(current.start, midnight) : Date.now())) : from + 60;
+    // No room before a timer that has run since the night: the half hour before now.
+    if (to < 1) to = Math.max(1, now);
     if (to - from < 1) from = Math.max(0, to - 30);
     to = Math.min(to, 24 * 60);
     const button = document.querySelector('.listhead .addbtn');
@@ -2403,14 +2558,15 @@
     probe.style.cssText = 'width:auto;font-size:14px';
     row.append(probe);
     document.body.append(row);
-    const width = Math.ceil(probe.getBoundingClientRect().width) + 4;
+    // Room for the "+1" of an entry that ends the next day.
+    const width = Math.ceil(probe.getBoundingClientRect().width) + 14;
     row.remove();
     if (width > 40) document.documentElement.style.setProperty('--when', `${width}px`);
   }
 
   function renderDayList() {
     if (page !== 'today') return;
-    const current = dayOffset === 0 ? runningNow() : null;
+    const current = runsOn(dayOffset) ? runningNow() : null;
     const entries = entriesOn(dayOffset);
     const key = JSON.stringify([revision, state.auth, connected, state.sync && !!state.sync.problem, dayOffset, Math.floor(Date.now() / 60000), current && [current.id, current.description, current.start, current.project_id, current.billable, current.unsynced],
       entries.map((entry) => [entry.id, entry.description, entry.start, entry.stop, entry.project_id, entry.billable, entry.unsynced])]);
@@ -2450,7 +2606,7 @@
     const groups = new Map();
     for (const entry of allOn(offset)) {
       const group = groups.get(taskKey(entry)) || { entry, seconds: 0 };
-      group.seconds += countedOn(entry);
+      group.seconds += partOn(entry, offset);
       groups.set(taskKey(entry), group);
     }
     const lines = [...groups.values()].sort((a, b) => b.seconds - a.seconds)
@@ -2475,7 +2631,7 @@
     for (const entry of [...(runningNow() ? [runningNow()] : []), ...finished()]) {
       const task = tasks.get(taskKey(entry)) || { entry, score: 0, today: 0 };
       task.score += lengthOf(entry) * Math.pow(0.5, (now - entry.start) / (3 * 86400000));
-      if (entry.start >= dayAt(0)) task.today += lengthOf(entry);
+      task.today += partOn(entry, 0);
       tasks.set(taskKey(entry), task);
     }
     const pinned = (prefs.pins || []).map((pin) => {
@@ -2659,7 +2815,7 @@
     let total = 0;
     for (const offset of days) {
       for (const entry of allOn(offset)) {
-        const sec = countedOn(entry);
+        const sec = partOn(entry, offset);
         total += sec;
         const g = groups.get(taskKey(entry)) || { entry, seconds: 0 };
         g.seconds += sec;
@@ -2721,12 +2877,14 @@
 
     // The line of projects for the period.
     const shares = new Map();
-    const all = (page === 'list' ? Array.from({ length: DAYS_BACK + 1 }, (_, index) => -index) : periodDays()).flatMap((offset) => (offset > DAYS_AHEAD ? [] : allOn(offset)));
-    for (const entry of all) {
-      const pKey = projectFilterKey(entry);
-      const share = shares.get(pKey) || { key: pKey, name: entry.project_name || 'No project', color: entry.project_color, seconds: 0 };
-      share.seconds += countedOn(entry);
-      shares.set(pKey, share);
+    const days = (page === 'list' ? Array.from({ length: DAYS_BACK + 1 }, (_, index) => -index) : periodDays()).filter((offset) => offset <= DAYS_AHEAD);
+    for (const offset of days) {
+      for (const entry of allOn(offset)) {
+        const pKey = projectFilterKey(entry);
+        const share = shares.get(pKey) || { key: pKey, name: entry.project_name || 'No project', color: entry.project_color, seconds: 0 };
+        share.seconds += partOn(entry, offset);
+        shares.set(pKey, share);
+      }
     }
     if (viewFilterProject !== null && !shares.has(viewFilterProject)) viewFilterProject = null;
     const summary = $('summary');
@@ -2797,7 +2955,7 @@
   function renderHistory() {
     const days = Array.from({ length: DAYS_BACK + 1 }, (_, index) => -index);
     const needle = histQuery.trim().toLowerCase();
-    const key = JSON.stringify([revision, state.auth, needle, histBillableOnly, viewFilterProject, days.map((offset) => entriesOn(offset).map((entry) => [entry.id, entry.description, entry.start, entry.stop, entry.project_id, entry.billable]))]);
+    const key = JSON.stringify([revision, state.auth, needle, histBillableOnly, viewFilterProject, days.map((offset) => startedOn(offset).map((entry) => [entry.id, entry.description, entry.start, entry.stop, entry.project_id, entry.billable]))]);
     if (drawn.allList === key) return;
     drawn.allList = key;
     const box = $('allList');
@@ -2805,7 +2963,7 @@
     if (!state.auth) { box.append(signInHero()); return; }
     let any = false;
     for (const offset of days) {
-      const rawEntries = entriesOn(offset);
+      const rawEntries = startedOn(offset);
       const entries = rawEntries.filter((e) => {
         if (histBillableOnly && !e.billable) return false;
         if (needle && !`${e.description || ''} ${e.project_name || ''}`.toLowerCase().includes(needle)) return false;
@@ -2867,7 +3025,7 @@
       const date = new Date(dayAt(offset));
       const dayHead = el('div', 'colhead' + (offset === 0 ? ' today' : ''));
       const names = el('div');
-      const small = el('small', '', offset > DAYS_AHEAD ? '0:00:00' : clock(trackedOn(offset)));
+      const small = el('small', '', offset > DAYS_AHEAD ? '0:00:00' : clock(scheduledOn(offset)));
       if (offset === 0) { small.id = 'todayHead'; todayHead = small; }
       names.append(el('div', 'caps', DAYS[date.getDay()]), small);
       dayHead.append(el('div', 'num', String(date.getDate())), names);
@@ -2889,7 +3047,7 @@
       for (let hour = every; hour < 24; hour += every) { const line = el('div', 'line'); line.style.top = `${hour * scale}px`; column.append(line); }
       if (offset <= DAYS_AHEAD && offset >= -DAYS_BACK && state.auth) {
         const start = dayAt(offset);
-        const all = [...entriesOn(offset), ...(offset === 0 && current ? [current] : [])];
+        const all = allOn(offset);
         const lanes = lanesOf(all);
         for (const entry of all) column.append(eventNode(entry, 'y', start, scale, 0, lanes.get(entry)));
         if (offset === 0) {
@@ -2990,10 +3148,10 @@
       if (offset > DAYS_AHEAD) continue;
       for (const entry of allOn(offset)) {
         const task = tasks.get(taskKey(entry)) || { entry, days: new Map(), dayEntries: new Map(), total: 0 };
-        task.days.set(offset, (task.days.get(offset) || 0) + countedOn(entry));
+        task.days.set(offset, (task.days.get(offset) || 0) + partOn(entry, offset));
         if (!task.dayEntries.has(offset)) task.dayEntries.set(offset, []);
         task.dayEntries.get(offset).push(entry);
-        task.total += countedOn(entry);
+        task.total += partOn(entry, offset);
         tasks.set(taskKey(entry), task);
       }
     }
@@ -3036,7 +3194,7 @@
       body.append(row);
     }
     const foot = el('tfoot'); const footRow = el('tr');
-    footRow.append(el('td', '', 'Total'), ...days.map((offset) => el('td', '', offset > DAYS_AHEAD || !trackedOn(offset) ? '-' : hoursMinutes(trackedOn(offset)))), el('td', 'sum', hoursMinutes(days.reduce((sum, offset) => sum + (offset > DAYS_AHEAD ? 0 : trackedOn(offset)), 0))));
+    footRow.append(el('td', '', 'Total'), ...days.map((offset) => el('td', '', offset > DAYS_AHEAD || !scheduledOn(offset) ? '-' : hoursMinutes(scheduledOn(offset)))), el('td', 'sum', hoursMinutes(days.reduce((sum, offset) => sum + (offset > DAYS_AHEAD ? 0 : scheduledOn(offset)), 0))));
     foot.append(footRow);
     table.append(group, head, body, foot);
     const box = $('sheetBox');
@@ -3053,6 +3211,9 @@
     if (match) return +match[1] * 3600 + +match[2] * 60 + +(match[3] || 0);
     match = value.match(/^(\d+(?:[.,]\d+)?)\s*(?:h|ч)\s*(?:(\d{1,2})\s*(?:m|min|м|мин)?)?$/);
     if (match) return Math.round(parseFloat(match[1].replace(',', '.')) * 3600) + +(match[2] || 0) * 60;
+    // A bare number is minutes up to 99; longer ones read as H:MM, as Toggl reads them ("130" is 1:30).
+    match = value.match(/^(\d{1,2})(\d{2})$/);
+    if (match && +match[2] < 60) return +match[1] * 3600 + +match[2] * 60;
     match = value.match(/^(\d{1,4})\s*(?:m|min|м|мин)?$/);
     return match ? +match[1] * 60 : null;
   }
@@ -3075,7 +3236,7 @@
     let task = model.task_id || null;
     let tags = model.tags || [];
     const what = el('input', 'what');
-    what.placeholder = 'Add a description';
+    what.placeholder = 'What did you work on?';
     what.value = model.description || '';
     what.autocomplete = 'off';
     what.spellcheck = false;
@@ -3092,7 +3253,7 @@
     from.title = 'Start. ↑↓ moves it by 5 minutes (Shift: 1, Ctrl: 60).';
     const to = el('input', 'field to');
     to.value = model.stop ? timeOfDay(model.stop) : '';
-    to.placeholder = 'now';
+    to.placeholder = running ? 'running' : 'now';
     to.title = running ? 'Leave empty to keep the timer running, or type when you stopped working.' : 'End. ↑↓ moves it by 5 minutes (Shift: 1, Ctrl: 60).';
     const firstFrom = from.value, firstTo = to.value;
     const plus = el('b', 'plus', '+1');
@@ -3151,6 +3312,7 @@
       const days = times.stop ? offsetOf(times.stop) - offsetOf(times.start) : 0;
       plus.hidden = !days;
       plus.textContent = `+${days}`;
+      drawNotes(times, days);
       const other = overlapping(times);
       heads.hidden = !other;
       if (other) heads.textContent = `Overlaps “${other.description || 'No description'}”, ${timeOfDay(other.start)} – ${other.stop ? timeOfDay(other.stop) : 'now'}`;
@@ -3177,7 +3339,8 @@
     };
 
     // One-click ends: where the entry before ends, where the next one begins.
-    const chips = el('span', 'chips');
+    const chips = el('div', 'arow chips');
+    const snapLabel = el('span', '', 'Snap');
     const drawChips = (times) => {
       chips.textContent = '';
       const others = allOn(day).filter((other) => other.id !== model.id);
@@ -3189,22 +3352,56 @@
         button.addEventListener('click', () => { apply(); preview(); });
         chips.append(button);
       };
-      if (before && timeOfDay(before) !== from.value) chip(`⇤ ${timeOfDay(before)}`, 'Start where the entry before ends', () => { from.value = timeOfDay(before); });
-      if (times.stop !== null && after !== Infinity && timeOfDay(after) !== to.value) chip(`${timeOfDay(after)} ⇥`, 'End where the next entry begins', () => { to.value = timeOfDay(after); });
+      if (before && timeOfDay(before) !== from.value) chip(`Start at ${timeOfDay(before)}`, 'Start right where the entry before ends', () => { from.value = timeOfDay(before); });
+      if (times.stop !== null && after !== Infinity && timeOfDay(after) !== to.value) chip(`End at ${timeOfDay(after)}`, 'End right where the next entry begins', () => { to.value = timeOfDay(after); });
+      snapLabel.hidden = chips.hidden = !chips.children.length;
+    };
+
+    // Under the times: the day it starts, the day it ends, whether it still runs.
+    const endNote = el('div', 'note');
+    const lenNote = el('div', 'note');
+    const dayBtn = el('button', 'daybtn');
+    dayBtn.type = 'button';
+    dayBtn.title = 'Pick another day (the times stay)';
+    dayBtn.addEventListener('click', () => { try { date.showPicker(); } catch (_) { date.focus(); } });
+    const drawNotes = (times, days) => {
+      dayBtn.textContent = shortDate(offsetOf(times.start));
+      endNote.textContent = '';
+      endNote.className = 'note' + (days ? ' later' : '');
+      if (times.stop === null) {
+        const stopNow = el('button', 'ghostbtn', 'Stop now');
+        stopNow.type = 'button';
+        stopNow.title = 'Put the time it is now in the end, to stop the timer on Save';
+        stopNow.addEventListener('click', () => { to.value = timeOfDay(Date.now()); preview(); });
+        endNote.append(stopNow);
+      } else endNote.textContent = days ? `${shortDate(offsetOf(times.stop))}${days > 1 ? ` (+${days} days)` : ''}` : running ? 'stops the timer' : 'same day';
+      lenNote.textContent = times.stop === null ? 'and counting' : '';
     };
 
     const drawTools = () => {
       tools.textContent = '';
-      const chooser = project ? projectNode(project, true) : icon(ICON.folder, 'square', 'Select project');
+      let chooser;
+      if (project) {
+        chooser = projectNode(project, true);
+        chooser.insertAdjacentHTML('beforeend', '<svg class="chev" viewBox="0 0 10 6"><path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>');
+      } else {
+        chooser = el('button', 'pick');
+        chooser.innerHTML = ICON.folder;
+        chooser.append('Add project');
+      }
+      chooser.title = 'Project';
       chooser.addEventListener('click', () => pickProject(chooser.getBoundingClientRect(), (chosen) => {
         if ((chosen ? chosen.id : null) !== (project ? project.id : null)) task = null;
         project = chosen;
         if (!model.id) billable = billableOf(chosen, undefined);
         drawTools();
       }, true));
-      const money = icon(ICON.dollar, 'square billable' + (billable ? ' on' : ''), 'Billable', () => { billable = !billable; drawTools(); });
-      tools.append(chooser, money, el('span', 'grow'));
-      if (model.id) tools.append(icon(ICON.bin, 'square bin', 'Delete', () => { closeLayer(node); removeEntry(model.entry); }));
+      const money = el('button', 'square money billable' + (billable ? ' on' : ''));
+      money.innerHTML = ICON.dollar;
+      money.append(billable ? 'Billable' : 'Not billable');
+      money.title = 'Click to switch';
+      money.addEventListener('click', () => { billable = !billable; drawTools(); });
+      tools.append(chooser, money);
     };
 
     // Earlier tasks that match what is typed in the description.
@@ -3326,29 +3523,57 @@
     // A click elsewhere: a popup nobody touched just closes, anything changed is saved.
     node.dismiss = () => !dirty() || save();
 
+    // The head: what this is, and the cross.
+    const head = el('div', 'phead');
+    head.append(el('span', 'caps', !model.id ? 'New time entry' : running ? 'Running timer' : 'Time entry'),
+      icon(ICON.close, 'square x', 'Close without saving (Esc)', () => closeLayer(node)));
+
+    // The times, each under its name: start (with its day), end, duration.
     const dayLine = el('div', 'dayrow');
-    dayLine.append(
-      icon(ICON.prevDay, 'square', 'A day earlier', () => setDay(day - 1)),
-      date,
-      icon(ICON.nextDay, 'square', 'A day later', () => setDay(day + 1)),
-      el('span', 'grow'), chips);
-    const times = el('div', 'times');
+    dayLine.append(icon(ICON.prevDay, 'square', 'A day earlier', () => setDay(day - 1)), dayBtn,
+      icon(ICON.nextDay, 'square', 'A day later', () => setDay(day + 1)), date);
+    const grid = el('div', 'tgrid');
+    const label = (text, field) => { const item = el('label', '', text); item.addEventListener('click', () => field.focus()); return item; };
     const arrow = el('span');
     arrow.innerHTML = ICON.arrow;
     const wrap = el('span', 'wrap');
     wrap.append(to, plus);
-    const confirm = el('button', 'primary', model.id ? 'Save' : 'Add');
-    confirm.addEventListener('click', save);
-    times.append(from, arrow.firstChild, wrap, length, confirm);
-    const qdur = el('div', 'qdur');
+    grid.append(label('Start', from), el('span'), label('End', to), label('Duration', length),
+      from, arrow.firstChild, wrap, length,
+      dayLine, el('span'), endNote, lenNote);
+
+    // Helpers, each with its name: set the length, or line the entry up with its neighbours.
+    const assist = el('div', 'assist');
+    const qdur = el('div', 'arow qdur');
     for (const preset of ['15m', '30m', '45m', '1h', '2h']) {
       const btn = el('button', 'ghostbtn', preset);
       btn.type = 'button';
-      btn.title = `Set duration to ${preset}`;
+      btn.title = running ? `Make it ${preset} long: the start moves` : `Make it ${preset} long: the end moves`;
       btn.addEventListener('click', () => { length.value = preset; applyLength(); });
       qdur.append(btn);
     }
-    node.append(icon(ICON.close, 'square x', 'Close without saving (Esc)', () => closeLayer(node)), what, matches, tools, dayLine, times, qdur, oops, heads);
+    assist.append(el('span', '', 'Length'), qdur, snapLabel, chips);
+
+    // The foot: delete on the left, then how to leave, then the buttons.
+    const foot = el('div', 'pfoot');
+    if (model.id) {
+      const del = el('button', 'del');
+      del.type = 'button';
+      del.innerHTML = ICON.bin;
+      del.append('Delete');
+      del.title = 'Delete this time entry (it can be undone)';
+      del.addEventListener('click', () => { closeLayer(node); removeEntry(model.entry); });
+      foot.append(del);
+    }
+    foot.append(el('span', 'hintkeys', 'Enter saves · Esc cancels'));
+    const cancel = el('button', 'cancel', 'Cancel');
+    cancel.type = 'button';
+    cancel.addEventListener('click', () => closeLayer(node));
+    const confirm = el('button', 'primary', model.id ? 'Save' : 'Add entry');
+    confirm.addEventListener('click', save);
+    foot.append(cancel, confirm);
+
+    node.append(head, what, matches, tools, grid, assist, oops, heads, foot);
     node.addEventListener('keydown', (event) => {
       if (event.key === 'Enter' && !(event.target instanceof HTMLButtonElement)) {
         event.preventDefault();
@@ -3360,9 +3585,12 @@
     drawTools();
     preview();
     float(node, anchor);
+    // A new entry starts with its name picked, to be typed over; an entry being edited keeps it,
+    // with the caret at the end.
     const first = focus === 'end' ? to : what;
     first.focus();
-    first.select();
+    if (first === what && model.id) what.setSelectionRange(what.value.length, what.value.length);
+    else first.select();
   }
 
   // Deleting can be undone for a few seconds: the entry comes back as it was, task and all,
@@ -3482,7 +3710,7 @@
     for (const [typed, what] of [['task', 'Start the timer'], ['task 40m', 'Add 40 minutes (also 1:30, 1.5h)'], ['task 14:00-15:30', 'Add that stretch'],
       ['task 14:00-', 'Start a timer that has been running since 14:00'], ['task -15m', 'Start a timer that began 15 minutes ago']]) typing.append(el('kbd', '', typed), el('span', '', what));
     const about = el('div', 'settings-about');
-    about.append(el('span', '', 'Toggl Desktop v1.0.0'), el('span', '', 'Native Rust + WebView2 · Offline-first sync'));
+    about.append(el('span', '', 'Toggl Desktop v1.1.0'), el('span', '', 'Native Rust + WebView2 · Offline-first sync'));
     box.append(el('h2', '', 'Keyboard & Timeline'), keys, el('h2', '', 'What you can type'), typing, about);
   }
 
@@ -3606,7 +3834,7 @@
       const { prefs: _, type: __, ...rest } = next;
       state = { ...state, ...rest, prefs };
       // A timer started after the pause (here, on the website, from the reminder): the pause is over.
-      if (prefs.paused && state.current && state.current.start > prefs.paused.at) savePrefs({ paused: null });
+      if (prefs.paused && state.current && !Toggl.pausedOf(state)) savePrefs({ paused: null });
       renderAll();
       renderBanner();
       if (!centred && next.type === 'state') { centred = true; centerTimeline(); }
