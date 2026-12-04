@@ -181,6 +181,8 @@ struct App {
     quitting: bool,
     proxy: EventLoopProxy<UserEvent>,
     web_context: WebContext,
+    /// WebView2 arguments in place of wry's defaults; every webview must get the same ones.
+    browser_args: Option<String>,
 
     /// The day view: the window the user actually works with.
     today: Window,
@@ -295,6 +297,14 @@ fn main() {
         .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
         .collect();
     let suffix = if profile.is_empty() { String::new() } else { format!("-{profile}") };
+    // For the end-to-end test: `--remote-debugging-port=9300` opens WebView2's DevTools port.
+    // It goes in through the app because WebView2 ignores WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS
+    // in some setups (GitHub's Windows runners), while the app's own arguments always reach it.
+    let browser_args = args
+        .iter()
+        .find_map(|arg| arg.strip_prefix("--remote-debugging-port="))
+        .and_then(|port| port.parse::<u16>().ok())
+        .map(|port| format!("{WRY_BROWSER_ARGS} --remote-debugging-port={port}"));
 
     // A second launch only brings the running copy to the front.
     let wake_other = !start_hidden && !headless;
@@ -390,11 +400,12 @@ fn main() {
         .expect("failed to create the bridge window");
 
     let mut web_context = WebContext::new(Some(data_dir.join("webview")));
-    let views = build_bridge(&bridge_window, &mut web_context, &proxy).and_then(|bridge_view| {
-        let mini_view = build_panel(&mini, &mut web_context, MINI_HTML, &proxy)?;
-        let quick_view = build_panel(&quick, &mut web_context, QUICK_HTML, &proxy)?;
-        let today_view = build_panel(&today, &mut web_context, TODAY_HTML, &proxy)?;
-        let tray_view = build_panel(&tray_menu, &mut web_context, TRAY_HTML, &proxy)?;
+    let args = browser_args.as_deref();
+    let views = build_bridge(&bridge_window, &mut web_context, args, &proxy).and_then(|bridge_view| {
+        let mini_view = build_panel(&mini, &mut web_context, args, MINI_HTML, &proxy)?;
+        let quick_view = build_panel(&quick, &mut web_context, args, QUICK_HTML, &proxy)?;
+        let today_view = build_panel(&today, &mut web_context, args, TODAY_HTML, &proxy)?;
+        let tray_view = build_panel(&tray_menu, &mut web_context, args, TRAY_HTML, &proxy)?;
         Ok((bridge_view, mini_view, quick_view, today_view, tray_view))
     });
     let (bridge_view, mini_view, quick_view, today_view, tray_view) = match views {
@@ -451,6 +462,7 @@ fn main() {
         quitting: false,
         proxy,
         web_context,
+        browser_args,
         today,
         today_view,
         today_state,
@@ -1189,7 +1201,7 @@ impl App {
         let (title_proxy, link_proxy, page_proxy, load_proxy) =
             (self.proxy.clone(), self.proxy.clone(), self.proxy.clone(), self.proxy.clone());
         let verbose = self.verbose;
-        let site = WebViewBuilder::new_with_web_context(&mut self.web_context)
+        let site = webview_builder(&mut self.web_context, self.browser_args.as_deref())
             .with_url(&self.site_url)
             .with_background_color(background)
             .with_hotkeys_zoom(true)
@@ -1472,16 +1484,32 @@ fn panel_window(title: &str, logical_size: (f64, f64)) -> WindowBuilder {
         .with_inner_size(LogicalSize::new(logical_size.0, logical_size.1))
 }
 
+/// What wry hands WebView2 when given no arguments of its own. Any arguments replace these, so
+/// they are repeated in front of ours.
+const WRY_BROWSER_ARGS: &str =
+    "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required";
+
+/// A webview builder on the shared context. All webviews share one WebView2 browser process,
+/// which refuses a webview whose arguments differ from the ones it was started with.
+fn webview_builder<'a>(context: &'a mut WebContext, browser_args: Option<&str>) -> WebViewBuilder<'a> {
+    let builder = WebViewBuilder::new_with_web_context(context);
+    match browser_args {
+        Some(args) => builder.with_additional_browser_args(args),
+        None => builder,
+    }
+}
+
 /// A webview with one of the app's own pages; whatever the page posts arrives as `UserEvent::Panel`.
 fn build_panel(
     window: &Window,
     context: &mut WebContext,
+    browser_args: Option<&str>,
     html: &str,
     proxy: &EventLoopProxy<UserEvent>,
 ) -> wry::Result<WebView> {
     let proxy = proxy.clone();
     let page = html.replace("/*SHARED_CSS*/", &SHARED_CSS.concat()).replace("/*SHARED_JS*/", SHARED_JS);
-    WebViewBuilder::new_with_web_context(context)
+    webview_builder(context, browser_args)
         .with_html(page)
         // wry focuses every new webview unless told not to, and the last one built sits in a
         // hidden window: a start in the tray would send the user's typing there. Windows that
@@ -1502,9 +1530,14 @@ fn build_panel(
 }
 
 /// The hidden page on the Toggl origin that runs the bridge script.
-fn build_bridge(window: &Window, context: &mut WebContext, proxy: &EventLoopProxy<UserEvent>) -> wry::Result<WebView> {
+fn build_bridge(
+    window: &Window,
+    context: &mut WebContext,
+    browser_args: Option<&str>,
+    proxy: &EventLoopProxy<UserEvent>,
+) -> wry::Result<WebView> {
     let proxy = proxy.clone();
-    WebViewBuilder::new_with_web_context(context)
+    webview_builder(context, browser_args)
         .with_url(BRIDGE_HOST_URL)
         .with_focused(false)
         .with_initialization_script(BRIDGE_JS)
